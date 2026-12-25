@@ -6,55 +6,83 @@ import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.OnTouchListener
-import app.olauncher.data.Constants
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import android.view.ViewConfiguration
 import kotlin.math.abs
 
-internal open class ViewSwipeTouchListener(c: Context?, v: View) : OnTouchListener {
-    private var longPressOn = false
-    private val gestureDetector: GestureDetector
+internal open class ViewSwipeTouchListener(c: Context?, private val v: View) : OnTouchListener {
+
+    private val density = c?.resources?.displayMetrics?.density ?: 1f
+    private val config = c?.let { ViewConfiguration.get(it) }
+    private val swipeThreshold = maxOf((config?.scaledTouchSlop ?: 8) * 2, (40 * density).toInt())
+    private val dragThreshold = maxOf((config?.scaledTouchSlop ?: 8) * 4, (72 * density).toInt())
+    private val swipeVelocityThreshold = (config?.scaledMinimumFlingVelocity ?: 50) * 2
+    private val gestureDetector = GestureDetector(c, GestureListener())
+
+    private var startX = 0f
+    private var startY = 0f
+    private var gestureHandled = false
+    private var longPressed = false
+    private var multiTouch = false
 
     override fun onTouch(view: View, motionEvent: MotionEvent): Boolean {
-        when (motionEvent.action) {
-            MotionEvent.ACTION_DOWN -> view.isPressed = true
+        when (motionEvent.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                startX = motionEvent.x
+                startY = motionEvent.y
+                gestureHandled = false
+                longPressed = false
+                multiTouch = false
+                view.isPressed = true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                multiTouch = true
+                view.isPressed = false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                gestureHandled = true
+                view.isPressed = false
+                return gestureDetector.onTouchEvent(motionEvent)
+            }
+
             MotionEvent.ACTION_UP -> view.isPressed = false
         }
-        return gestureDetector.onTouchEvent(motionEvent)
+        val handled = gestureDetector.onTouchEvent(motionEvent)
+        if (motionEvent.actionMasked == MotionEvent.ACTION_UP && !multiTouch && !longPressed && !gestureHandled) {
+            if (dispatchSwipe(motionEvent.x - startX, motionEvent.y - startY, dragThreshold)) {
+                gestureHandled = true
+                return true
+            }
+        }
+        return handled
     }
 
-    private inner class GestureListener(private val view: View) : SimpleOnGestureListener() {
-        private val SWIPE_THRESHOLD: Int = 100
-        private val SWIPE_VELOCITY_THRESHOLD: Int = 100
+    private fun dispatchSwipe(diffX: Float, diffY: Float, threshold: Int): Boolean {
+        if (abs(diffX) > abs(diffY)) {
+            if (abs(diffX) <= threshold) return false
+            if (diffX > 0) onSwipeRight() else onSwipeLeft()
+            return true
+        }
+        if (abs(diffY) <= threshold) return false
+        if (diffY < 0) onSwipeUp() else onSwipeDown()
+        return true
+    }
 
-        override fun onDown(e: MotionEvent): Boolean {
+    private inner class GestureListener : SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (multiTouch || longPressed || gestureHandled) return false
+            onClick(v)
             return true
         }
 
-        override fun onSingleTapUp(e: MotionEvent): Boolean {
-            onClick(view)
-            return super.onSingleTapUp(e)
-        }
-
-        override fun onDoubleTap(e: MotionEvent): Boolean {
-            onDoubleClick()
-            return super.onDoubleTap(e)
-        }
-
         override fun onLongPress(e: MotionEvent) {
-            longPressOn = true
-            GlobalScope.launch {
-                delay(Constants.LONG_PRESS_DELAY_MS)
-                withContext(Dispatchers.Main) {
-                    if (isActive && longPressOn)
-                        onLongClick(view)
-                }
-            }
-            super.onLongPress(e)
+            if (multiTouch || gestureHandled) return
+            longPressed = true
+            v.isPressed = false
+            onLongClick(v)
         }
 
         override fun onFling(
@@ -63,22 +91,21 @@ internal open class ViewSwipeTouchListener(c: Context?, v: View) : OnTouchListen
             velocityX: Float,
             velocityY: Float,
         ): Boolean {
-            try {
-                val diffY = event2.y - (event1?.y ?: 0F)
-                val diffX = event2.x - (event1?.x ?: 0F)
-                if (abs(diffX) > abs(diffY)) {
-                    if (abs(diffX) > SWIPE_THRESHOLD && abs(velocityX) > SWIPE_VELOCITY_THRESHOLD) {
-                        if (diffX > 0) onSwipeRight() else onSwipeLeft()
-                    }
-                } else {
-                    if (abs(diffY) > SWIPE_THRESHOLD && abs(velocityY) > SWIPE_VELOCITY_THRESHOLD) {
-                        if (diffY < 0) onSwipeUp() else onSwipeDown()
-                    }
-                }
-            } catch (exception: Exception) {
-                exception.printStackTrace()
+            if (multiTouch || longPressed || gestureHandled) return false
+            val diffX = event2.x - (event1?.x ?: startX)
+            val diffY = event2.y - (event1?.y ?: startY)
+            val hasVelocity = if (abs(diffX) > abs(diffY)) {
+                abs(velocityX) > swipeVelocityThreshold
+            } else {
+                abs(velocityY) > swipeVelocityThreshold
             }
-            return false
+            if (!hasVelocity) return false
+            return dispatchSwipe(diffX, diffY, swipeThreshold).also {
+                if (it) {
+                    gestureHandled = true
+                    v.isPressed = false
+                }
+            }
         }
     }
 
@@ -87,10 +114,5 @@ internal open class ViewSwipeTouchListener(c: Context?, v: View) : OnTouchListen
     open fun onSwipeUp() {}
     open fun onSwipeDown() {}
     open fun onLongClick(view: View) {}
-    private fun onDoubleClick() {}
     open fun onClick(view: View) {}
-
-    init {
-        gestureDetector = GestureDetector(c, GestureListener(v))
-    }
 }

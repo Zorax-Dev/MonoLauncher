@@ -1,1 +1,1 @@
-Minimalist launcher to reduce your screen time. Daily wallpapers. Zero ads.
+Offline minimalist launcher with local app search and configurable gestures.

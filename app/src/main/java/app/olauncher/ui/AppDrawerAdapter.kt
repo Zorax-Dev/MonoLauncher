@@ -3,8 +3,6 @@ package app.olauncher.ui
 import android.content.Context
 import android.content.pm.LauncherApps
 import android.os.UserHandle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -28,7 +26,7 @@ import app.olauncher.helper.showKeyboard
 class AppDrawerAdapter(
     private var flag: Int,
     private val appLabelGravity: Int,
-    private val appClickListener: (AppModel) -> Unit,
+    private val appClickListener: (AppModel, View?) -> Unit,
     private val appInfoListener: (AppModel) -> Unit,
     private val appDeleteListener: (AppModel) -> Unit,
     private val appHideListener: (AppModel, Int) -> Unit,
@@ -60,7 +58,6 @@ class AppDrawerAdapter(
     }
 
     private var autoLaunch = true
-    private var isBangSearch = false
     private var autoLaunchedQuery: String? = null
     var allowAutoLaunch = true
     private val appFilter = createAppFilter()
@@ -131,7 +128,6 @@ class AppDrawerAdapter(
     private fun createAppFilter(): Filter {
         return object : Filter() {
             override fun performFiltering(charSearch: CharSequence?): FilterResults {
-                isBangSearch = charSearch?.startsWith("!") ?: false
                 autoLaunch = allowAutoLaunch && (charSearch?.startsWith(" ")?.not() ?: true)
 
                 val appFilteredList = (if (charSearch.isNullOrBlank()) appsList
@@ -164,7 +160,6 @@ class AppDrawerAdapter(
         try {
             if (itemCount == 1
                 && autoLaunch
-                && isBangSearch.not()
                 && flag == Constants.FLAG_LAUNCH_APP
                 && appFilteredList.isNotEmpty()
                 && appFilteredList[0] !is AppModel.PrivateSpaceHeader
@@ -172,7 +167,7 @@ class AppDrawerAdapter(
                 && appFilteredList[0].appPackage.isNotEmpty()
             ) {
                 autoLaunchedQuery = query
-                appClickListener(appFilteredList[0])
+                appClickListener(appFilteredList[0], null)
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -196,9 +191,12 @@ class AppDrawerAdapter(
         submitList(appsList)
     }
 
-    fun launchFirstInList() {
-        val first = appFilteredList.firstOrNull { it !is AppModel.PrivateSpaceHeader && it.appPackage.isNotEmpty() }
-        if (first != null) appClickListener(first)
+    fun launchFirstInList(query: String): Boolean {
+        val first = appsList.firstOrNull {
+            it !is AppModel.PrivateSpaceHeader && it.appPackage.isNotEmpty() && appLabelMatches(it.appLabel, query)
+        } ?: return false
+        appClickListener(first, null)
+        return true
     }
 
     class PrivateSpaceHeaderViewHolder(private val binding: AdapterPrivateSpaceHeaderBinding) :
@@ -224,7 +222,7 @@ class AppDrawerAdapter(
             appLabelGravity: Int,
             myUserHandle: UserHandle,
             appModel: AppModel,
-            clickListener: (AppModel) -> Unit,
+            clickListener: (AppModel, View?) -> Unit,
             appDeleteListener: (AppModel) -> Unit,
             appInfoListener: (AppModel) -> Unit,
             appHideListener: (AppModel, Int) -> Unit,
@@ -242,7 +240,7 @@ class AppDrawerAdapter(
             appTitle.gravity = appLabelGravity
             otherProfileIndicator.isVisible = appModel.user != myUserHandle
 
-            appTitle.setOnClickListener { clickListener(appModel) }
+            appTitle.setOnClickListener { clickListener(appModel, it) }
 
             appTitle.setOnLongClickListener {
                 if (appModel.appPackage.isNotEmpty()) {
@@ -287,23 +285,6 @@ class AppDrawerAdapter(
             etAppRename.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
                 appTitle.visibility = if (hasFocus) View.INVISIBLE else View.VISIBLE
             }
-            etAppRename.addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(s: Editable?) {
-                    etAppRename.hint = getAppName(etAppRename.context, appModel.appPackage, appModel.user)
-                }
-
-                override fun beforeTextChanged(
-                    s: CharSequence?,
-                    start: Int,
-                    count: Int,
-                    after: Int,
-                ) {
-                }
-
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    etAppRename.hint = ""
-                }
-            })
             etAppRename.setOnEditorActionListener { _, actionCode, _ ->
                 if (actionCode == EditorInfo.IME_ACTION_DONE) {
                     val renameLabel = etAppRename.text.toString().trim()

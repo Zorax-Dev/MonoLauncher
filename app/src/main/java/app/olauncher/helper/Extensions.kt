@@ -1,8 +1,8 @@
 package app.olauncher.helper
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.AppOpsManager
-import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Context
@@ -10,22 +10,21 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.Resources
-import android.net.Uri
+import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
 import android.os.UserHandle
 import android.provider.Settings
-import android.telephony.TelephonyManager
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.RequiresApi
+import androidx.core.view.SoftwareKeyboardControllerCompat
 import app.olauncher.BuildConfig
 import app.olauncher.R
 import app.olauncher.data.Constants
-import java.util.Calendar
-import java.util.Locale
 
 fun Window.showStatusBar() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
@@ -50,13 +49,15 @@ fun View.hideKeyboard() {
 }
 
 fun View.showKeyboard(show: Boolean = true) {
-    if (show.not()) return
-    if (this.requestFocus())
-        postDelayed({
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, InputMethodManager.HIDE_IMPLICIT_ONLY)
-        }, 100)
+    if (show && requestFocus()) SoftwareKeyboardControllerCompat(this).show()
 }
+
+fun View.launchBounds(): Rect? = Rect().takeIf { getGlobalVisibleRect(it) }
+
+fun View.launchOptions(): Bundle? =
+    takeIf { isAttachedToWindow && width > 0 && height > 0 }?.let {
+        ActivityOptions.makeClipRevealAnimation(it, 0, 0, it.width, it.height).toBundle()
+    }
 
 
 @RequiresApi(Build.VERSION_CODES.Q)
@@ -69,6 +70,8 @@ fun Activity.showLauncherSelector(requestCode: Int) {
         resetDefaultLauncher()
 }
 
+// The HOME intent must reach the system resolver when choosing a new default launcher.
+@android.annotation.SuppressLint("UnsafeImplicitIntentLaunch")
 fun Context.resetDefaultLauncher() {
     try {
         val componentName = ComponentName(this, FakeHomeActivity::class.java)
@@ -99,12 +102,6 @@ fun Context.resetLauncherViaFakeActivity() {
     resetDefaultLauncher()
     if (getDefaultLauncherPackage(this).contains("."))
         startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-}
-
-fun Context.openSearch(query: String? = null) {
-    val intent = Intent(Intent.ACTION_WEB_SEARCH)
-    intent.putExtra(SearchManager.QUERY, query ?: "")
-    startActivity(intent)
 }
 
 private var isEinkDevice: Boolean? = null
@@ -167,15 +164,6 @@ fun Context.isPackageInstalled(packageName: String, userHandle: UserHandle = and
     return activityInfo.isNotEmpty()
 }
 
-fun Context.isCountryIn(): Boolean {
-    val country = runCatching {
-        val telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        telephonyManager?.simCountryIso?.takeIf { it.isNotBlank() }
-            ?: telephonyManager?.networkCountryIso?.takeIf { it.isNotBlank() }
-    }.getOrNull() ?: Locale.getDefault().country
-    return country.equals("IN", ignoreCase = true)
-}
-
 @RequiresApi(Build.VERSION_CODES.Q)
 fun Context.appUsagePermissionGranted(): Boolean {
     val appOpsManager = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -207,25 +195,6 @@ fun Context.formattedTimeSpent(timeSpent: Long): String {
         else -> "<1m"
     }
 }
-
-fun Long.convertEpochToMidnight(): Long {
-    val calendar = Calendar.getInstance()
-    calendar.timeInMillis = this
-    calendar.set(Calendar.HOUR_OF_DAY, 0)
-    calendar.set(Calendar.MINUTE, 0)
-    calendar.set(Calendar.SECOND, 0)
-    calendar.set(Calendar.MILLISECOND, 0)
-    return calendar.timeInMillis
-}
-
-fun Long.isDaySince(): Int = ((System.currentTimeMillis().convertEpochToMidnight() - this.convertEpochToMidnight())
-        / Constants.ONE_DAY_IN_MILLIS).toInt()
-
-fun Long.hasBeenDays(days: Int): Boolean =
-    ((System.currentTimeMillis() - this) / Constants.ONE_DAY_IN_MILLIS) >= days
-
-fun Long.hasBeenHours(hours: Int): Boolean =
-    ((System.currentTimeMillis() - this) / Constants.ONE_HOUR_IN_MILLIS) >= hours
 
 fun Long.hasBeenMinutes(minutes: Int): Boolean =
     ((System.currentTimeMillis() - this) / Constants.ONE_MINUTE_IN_MILLIS) >= minutes

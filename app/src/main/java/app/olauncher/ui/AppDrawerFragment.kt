@@ -6,9 +6,11 @@ import android.os.Bundle
 import android.os.Process
 import android.text.Spannable
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.AnimationUtils
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
@@ -17,7 +19,6 @@ import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.RecyclerView.Recycler
 import app.olauncher.MainViewModel
 import app.olauncher.R
 import app.olauncher.data.AppModel
@@ -27,11 +28,10 @@ import app.olauncher.databinding.FragmentAppDrawerBinding
 import app.olauncher.helper.deletePinnedShortcut
 import app.olauncher.helper.hideKeyboard
 import app.olauncher.helper.isEinkDisplay
-import app.olauncher.helper.isSystemAnimationsDisabled
 import app.olauncher.helper.isSystemApp
+import app.olauncher.helper.launchBounds
+import app.olauncher.helper.launchOptions
 import app.olauncher.helper.openAppInfo
-import app.olauncher.helper.openSearch
-import app.olauncher.helper.openUrl
 import app.olauncher.helper.showKeyboard
 import app.olauncher.helper.showToast
 import app.olauncher.helper.uninstall
@@ -47,9 +47,8 @@ class AppDrawerFragment : BaseFragment() {
     private var flag = Constants.FLAG_LAUNCH_APP
     private var canRename = false
     private var currentAppList: List<AppModel>? = null
-    private var currentPrivateSpaceApps: List<AppModel>? = null
-    private var currentPrivateSpaceLocked: Boolean = true
-    private var currentPrivateSpaceAvailable: Boolean = false
+    private var privateSpaceRows: List<AppModel> = emptyList()
+    private var drawerClosing = false
 
     private val viewModel: MainViewModel by activityViewModels()
     private var _binding: FragmentAppDrawerBinding? = null
@@ -75,6 +74,14 @@ class AppDrawerFragment : BaseFragment() {
         initViews()
         initSearch()
         initAdapter()
+        if (flag == Constants.FLAG_HIDDEN_APPS) {
+            viewModel.getHiddenApps()
+        } else {
+            val includeHidden = flag in Constants.FLAG_SET_HOME_APP_1..Constants.FLAG_SET_HOME_APP_8 ||
+                    flag == Constants.FLAG_SET_SWIPE_LEFT_APP || flag == Constants.FLAG_SET_SWIPE_RIGHT_APP
+            viewModel.getAppList(includeHidden)
+            if (flag == Constants.FLAG_LAUNCH_APP) viewModel.getPrivateSpaceAppList()
+        }
         initObservers()
         initClickListeners()
     }
@@ -95,12 +102,7 @@ class AppDrawerFragment : BaseFragment() {
     private fun initSearch() {
         binding.search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
-                if (query?.startsWith("!") == true)
-                    requireContext().openUrl(Constants.URL_DUCK_SEARCH + query.replace(" ", "%20"))
-                else if (adapter.itemCount == 0)
-                    requireContext().openSearch(query?.trim())
-                else
-                    adapter.launchFirstInList()
+                if (!adapter.launchFirstInList(query.orEmpty())) requireContext().showToast(R.string.app_not_found)
                 return true
             }
 
@@ -150,8 +152,8 @@ class AppDrawerFragment : BaseFragment() {
         adapter = AppDrawerAdapter(
             flag,
             prefs.appLabelAlignment,
-            appClickListener = { appModel ->
-                viewModel.selectedApp(appModel, flag)
+            appClickListener = { appModel, source ->
+                viewModel.selectedApp(appModel, flag, source?.launchBounds(), source?.launchOptions())
                 if (flag == Constants.FLAG_LAUNCH_APP || flag == Constants.FLAG_HIDDEN_APPS)
                     findNavController().popBackStack(R.id.mainFragment, false)
                 else
@@ -188,7 +190,7 @@ class AppDrawerFragment : BaseFragment() {
                         }
                     }
                 }
-                viewModel.getAppList()
+                viewModel.reloadAppList()
             },
             appHideListener = { appModel, position ->
                 if (appModel is AppModel.PinnedShortcut) {
@@ -215,7 +217,7 @@ class AppDrawerFragment : BaseFragment() {
                     viewModel.showDialog.postValue(Constants.Dialog.HIDDEN)
                     findNavController().navigate(R.id.action_appListFragment_to_settingsFragment2)
                 }
-                viewModel.getAppList()
+                viewModel.reloadAppList()
                 viewModel.getHiddenApps()
             },
             appRenameListener = { appModel, renameLabel ->
@@ -225,7 +227,7 @@ class AppDrawerFragment : BaseFragment() {
                     else -> return@AppDrawerAdapter
                 }
                 prefs.setAppRenameLabel(identifier, renameLabel)
-                viewModel.getAppList()
+                viewModel.reloadAppList()
             },
             privateSpaceToggleListener = {
                 viewModel.togglePrivateSpaceLock()
@@ -236,34 +238,18 @@ class AppDrawerFragment : BaseFragment() {
             }
         )
 
-        linearLayoutManager = object : LinearLayoutManager(requireContext()) {
-            override fun scrollVerticallyBy(
-                dx: Int,
-                recycler: Recycler,
-                state: RecyclerView.State,
-            ): Int {
-                val scrollRange = super.scrollVerticallyBy(dx, recycler, state)
-                val overScroll = dx - scrollRange
-                if (overScroll < -10 && binding.recyclerView.scrollState == RecyclerView.SCROLL_STATE_DRAGGING)
-                    checkMessageAndExit()
-                return scrollRange
-            }
-        }
-
+        linearLayoutManager = LinearLayoutManager(requireContext())
         binding.recyclerView.layoutManager = linearLayoutManager
         binding.recyclerView.adapter = adapter
+        binding.recyclerView.addOnItemTouchListener(createPullDownToCloseListener())
         binding.recyclerView.addOnScrollListener(getRecyclerViewOnScrollListener())
         binding.recyclerView.itemAnimator = null
         if (requireContext().isEinkDisplay())
             binding.recyclerView.overScrollMode = View.OVER_SCROLL_NEVER
-        else if (requireContext().isSystemAnimationsDisabled().not())
-            binding.recyclerView.layoutAnimation =
-                AnimationUtils.loadLayoutAnimation(requireContext(), R.anim.layout_anim_from_bottom)
+
     }
 
     private fun initObservers() {
-        viewModel.firstOpen.observe(viewLifecycleOwner) {
-        }
         if (flag == Constants.FLAG_HIDDEN_APPS) {
             viewModel.hiddenApps.observe(viewLifecycleOwner) {
                 it?.let {
@@ -276,16 +262,8 @@ class AppDrawerFragment : BaseFragment() {
                 updateCombinedAppList()
             }
             if (flag == Constants.FLAG_LAUNCH_APP) {
-                viewModel.privateSpaceAvailable.observe(viewLifecycleOwner) {
-                    currentPrivateSpaceAvailable = it
-                    updateCombinedAppList()
-                }
-                viewModel.privateSpaceLocked.observe(viewLifecycleOwner) {
-                    currentPrivateSpaceLocked = it
-                    updateCombinedAppList()
-                }
-                viewModel.privateSpaceApps.observe(viewLifecycleOwner) {
-                    currentPrivateSpaceApps = it
+                viewModel.privateSpaceRows.observe(viewLifecycleOwner) {
+                    privateSpaceRows = it
                     updateCombinedAppList()
                 }
             }
@@ -296,13 +274,7 @@ class AppDrawerFragment : BaseFragment() {
         val apps = currentAppList ?: return
         val combined = apps.toMutableList()
 
-        if (flag == Constants.FLAG_LAUNCH_APP && currentPrivateSpaceAvailable) {
-            combined.add(AppModel.PrivateSpaceHeader(isLocked = currentPrivateSpaceLocked))
-            if (!currentPrivateSpaceLocked) {
-                currentPrivateSpaceApps?.let { combined.addAll(it) }
-            }
-        }
-
+        combined.addAll(privateSpaceRows)
         adapter.setAppList(combined)
         adapter.filter.filter(binding.search.query)
     }
@@ -327,6 +299,122 @@ class AppDrawerFragment : BaseFragment() {
                 Constants.FLAG_SET_HOME_APP_8 -> prefs.appName8 = name
             }
             closeDrawer()
+        }
+    }
+
+    private fun createPullDownToCloseListener(): RecyclerView.OnItemTouchListener {
+        val density = resources.displayMetrics.density
+        val touchSlop = ViewConfiguration.get(requireContext()).scaledTouchSlop
+        val closePullThreshold = 64f * density
+        val maxFadeDistance = 200f * density
+        val dismissOffset = 140f * density
+        return object : RecyclerView.SimpleOnItemTouchListener() {
+            private var startX = 0f
+            private var startY = 0f
+            private var startedAtTop = false
+            private var draggingDrawer = false
+
+            // Track downward drags at top directly on the root view before Android 12+ stretch overscroll eats them.
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = e.x
+                        startY = e.y
+                        startedAtTop = !rv.canScrollVertically(-1)
+                        draggingDrawer = false
+                    }
+
+                    MotionEvent.ACTION_POINTER_DOWN -> resetDrag(animateBack = draggingDrawer)
+
+                    MotionEvent.ACTION_UP,
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (draggingDrawer) finishDrag(e.y - startY)
+                        startedAtTop = false
+                        draggingDrawer = false
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        if (!startedAtTop || drawerClosing) return false
+                        if (rv.canScrollVertically(-1)) {
+                            resetDrag(animateBack = draggingDrawer)
+                            return false
+                        }
+                        val dy = e.y - startY
+                        val dx = e.x - startX
+                        if (dy < -touchSlop && !draggingDrawer) {
+                            startedAtTop = false
+                            return false
+                        }
+                        if (!draggingDrawer && dy > touchSlop && dy > kotlin.math.abs(dx)) {
+                            draggingDrawer = true
+                            binding.search.hideKeyboard()
+                            binding.root.animate().cancel()
+                        }
+                        if (draggingDrawer) {
+                            val clamped = dy.coerceAtLeast(0f)
+                            binding.root.translationY = clamped * 0.85f
+                            binding.root.alpha = (1f - (clamped / maxFadeDistance).coerceIn(0f, 0.45f))
+                            return true
+                        }
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                if (!draggingDrawer || drawerClosing) return
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val clamped = (e.y - startY).coerceAtLeast(0f)
+                        binding.root.translationY = clamped * 0.85f
+                        binding.root.alpha = (1f - (clamped / maxFadeDistance).coerceIn(0f, 0.45f))
+                    }
+
+                    MotionEvent.ACTION_UP -> {
+                        finishDrag(e.y - startY)
+                        startedAtTop = false
+                        draggingDrawer = false
+                    }
+
+                    MotionEvent.ACTION_CANCEL,
+                    MotionEvent.ACTION_POINTER_DOWN -> resetDrag(animateBack = true)
+                }
+            }
+
+            private fun resetDrag(animateBack: Boolean) {
+                startedAtTop = false
+                draggingDrawer = false
+                if (animateBack && _binding != null) {
+                    binding.root.animate()
+                        .translationY(0f)
+                        .alpha(1f)
+                        .setDuration(180)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+            }
+
+            private fun finishDrag(dy: Float) {
+                if (_binding == null) return
+                if (dy >= closePullThreshold) {
+                    drawerClosing = true
+                    binding.root.animate()
+                        .translationY(dismissOffset)
+                        .alpha(0f)
+                        .setDuration(130)
+                        .setInterpolator(DecelerateInterpolator())
+                        .withEndAction {
+                            if (_binding != null && !closeDrawer()) {
+                                drawerClosing = false
+                                binding.root.translationY = 0f
+                                binding.root.alpha = 1f
+                            }
+                        }
+                        .start()
+                } else {
+                    resetDrag(animateBack = true)
+                }
+            }
         }
     }
 
@@ -357,20 +445,23 @@ class AppDrawerFragment : BaseFragment() {
         }
     }
 
-    private fun checkMessageAndExit() {
-        if (!closeDrawer()) return
-        if (flag == Constants.FLAG_LAUNCH_APP)
-            viewModel.checkForMessages.call()
-    }
-
     // Pops only the drawer. A plain popBackStack() from a late overscroll frame could pop the
     // home screen too, leaving a drawer that auto-launch and back can't close (#766)
     private fun closeDrawer() = findNavController().popBackStack(R.id.appListFragment, true)
 
     override fun onStart() {
         super.onStart()
+        drawerClosing = false
+        binding.root.animate().cancel()
+        binding.root.translationY = 0f
+        binding.root.alpha = 1f
         cachedIsCjkKeyboard = null
-        binding.search.showKeyboard(prefs.autoShowKeyboard)
+        // Wait one frame so the drawer enter animation starts cleanly before IME inset layout.
+        binding.search.postOnAnimation {
+            if (_binding != null && isAdded && isResumed) {
+                binding.search.showKeyboard(prefs.autoShowKeyboard)
+            }
+        }
     }
 
     override fun onStop() {
@@ -379,6 +470,7 @@ class AppDrawerFragment : BaseFragment() {
     }
 
     override fun onDestroyView() {
+        binding.root.animate().cancel()
         super.onDestroyView()
         searchTextView = null
         _binding = null

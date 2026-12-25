@@ -5,23 +5,18 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
 import android.os.UserHandle
 import android.os.UserManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.helper.SingleLiveEvent
-import app.olauncher.helper.WallpaperWorker
 import app.olauncher.helper.formattedTimeSpent
 import app.olauncher.helper.getAppsList
 import app.olauncher.helper.getPrivateSpaceApps
@@ -37,15 +32,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext by lazy { application.applicationContext }
     private val prefs = Prefs(appContext)
 
-    val firstOpen = MutableLiveData<Boolean>()
-    val refreshHome = MutableLiveData<Boolean>()
+    val refreshHome = MutableLiveData(Unit)
     val toggleDateTime = MutableLiveData<Unit>()
     val updateSwipeApps = MutableLiveData<Any>()
     val appList = MutableLiveData<List<AppModel>?>()
@@ -56,27 +49,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val screenTimeValue = MutableLiveData<String>()
     private var screenTimeJob: Job? = null
 
-    val privateSpaceApps = MutableLiveData<List<AppModel>?>()
-    val privateSpaceLocked = MutableLiveData<Boolean>()
-    val privateSpaceAvailable = MutableLiveData<Boolean>()
+    val privateSpaceRows = MutableLiveData<List<AppModel>>()
 
     // Suppress backToHomeScreen during Private Space lock/unlock auth
     var isPrivateSpaceToggling = false
 
     val showDialog = SingleLiveEvent<String>()
-    val checkForMessages = SingleLiveEvent<Unit?>()
     val resetLauncherLiveData = SingleLiveEvent<Unit?>()
-    // Home button for recents feature disabled
-    // val showRecentApps = SingleLiveEvent<Unit?>()
 
-    fun selectedApp(appModel: AppModel, flag: Int) {
+    fun selectedApp(appModel: AppModel, flag: Int, sourceBounds: Rect? = null, launchOptions: Bundle? = null) {
         if (appModel is AppModel.PrivateSpaceHeader) return
         when (flag) {
             Constants.FLAG_LAUNCH_APP -> {
                 when (appModel) {
-                    is AppModel.PinnedShortcut -> launchShortcut(appModel)
+                    is AppModel.PinnedShortcut -> launchShortcut(appModel, sourceBounds, launchOptions)
                     is AppModel.App ->
-                        launchApp(appModel.appPackage, appModel.activityClassName, appModel.user)
+                        launchApp(appModel.appPackage, appModel.activityClassName, appModel.user, sourceBounds, launchOptions)
 
                     else -> {}
                 }
@@ -84,7 +72,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             Constants.FLAG_HIDDEN_APPS -> {
                 if (appModel is AppModel.App) {
-                    launchApp(appModel.appPackage, appModel.activityClassName, appModel.user)
+                    launchApp(appModel.appPackage, appModel.activityClassName, appModel.user, sourceBounds, launchOptions)
                 }
             }
 
@@ -105,7 +93,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun launchShortcut(appModel: AppModel.PinnedShortcut) {
+    private fun launchShortcut(appModel: AppModel.PinnedShortcut, sourceBounds: Rect?, launchOptions: Bundle?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+            appContext.showToast(R.string.unable_to_open_shortcut)
+            return
+        }
         val launcher = appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
         val query = LauncherApps.ShortcutQuery().apply {
             setPackage(appModel.appPackage)
@@ -118,7 +110,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 appContext.showToast(appContext.getString(R.string.shortcut_not_found))
                 return
             }
-            launcher.startShortcut(shortcut, null, null)
+            launcher.startShortcut(shortcut, sourceBounds, launchOptions)
         } catch (_: Exception) {
             appContext.showToast(appContext.getString(R.string.unable_to_open_shortcut))
         }
@@ -279,7 +271,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        refreshHome(false)
+        refreshHome()
     }
 
     private fun saveSwipeApp(appModel: AppModel, isLeft: Boolean) {
@@ -348,12 +340,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun firstOpen(value: Boolean) {
-        firstOpen.postValue(value)
-    }
-
-    fun refreshHome(appCountUpdated: Boolean) {
-        refreshHome.value = appCountUpdated
+    fun refreshHome() {
+        refreshHome.value = Unit
     }
 
     fun toggleDateTime() {
@@ -364,7 +352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updateSwipeApps.postValue(Unit)
     }
 
-    private fun launchApp(packageName: String, activityClassName: String?, userHandle: UserHandle) {
+    private fun launchApp(packageName: String, activityClassName: String?, userHandle: UserHandle, sourceBounds: Rect?, launchOptions: Bundle?) {
         val launcher = appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
         val activityInfo = launcher.getActivityList(packageName, userHandle)
 
@@ -386,10 +374,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         try {
-            launcher.startMainActivity(component, userHandle, null, null)
+            launcher.startMainActivity(component, userHandle, sourceBounds, launchOptions)
         } catch (e: SecurityException) {
             try {
-                launcher.startMainActivity(component, android.os.Process.myUserHandle(), null, null)
+                launcher.startMainActivity(component, android.os.Process.myUserHandle(), sourceBounds, launchOptions)
             } catch (e: Exception) {
                 appContext.showToast(appContext.getString(R.string.unable_to_open_app))
             }
@@ -398,46 +386,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var appListJob: Job? = null
+    private var listIncludesHidden = false
+
     fun getAppList(includeHiddenApps: Boolean = false) {
-        viewModelScope.launch {
-            val apps = getAppsList(appContext, prefs, includeRegularApps = true, includeHiddenApps)
-            appList.value = apps
-        }
-        getPrivateSpaceAppList()
+        if (includeHiddenApps == listIncludesHidden &&
+            (appList.value != null || appListJob?.isActive == true)) return
+        listIncludesHidden = includeHiddenApps
+        appList.value = null
+        reloadAppList()
     }
 
+    fun reloadAppList() {
+        appListJob?.cancel()
+        appListJob = viewModelScope.launch {
+            appList.value = getAppsList(appContext, prefs, includeRegularApps = true, listIncludesHidden)
+        }
+    }
+
+    fun onLauncherAppsChanged() {
+        refreshHome()
+        if (appListJob != null) reloadAppList()
+        if (hiddenApps.hasActiveObservers()) getHiddenApps()
+        if (privateSpaceRows.hasActiveObservers()) getPrivateSpaceAppList()
+    }
+
+    private var hiddenAppsJob: Job? = null
+
     fun getHiddenApps() {
-        viewModelScope.launch {
+        hiddenAppsJob?.cancel()
+        hiddenAppsJob = viewModelScope.launch {
             hiddenApps.value =
                 getAppsList(appContext, prefs, includeRegularApps = false, includeHiddenApps = true)
         }
     }
 
+    private var defaultCheckJob: Job? = null
+
     fun isOlauncherDefault() {
-        isOlauncherDefault.value = isOlauncherDefault(appContext)
-    }
-
-    fun setWallpaperWorker() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-        val uploadWorkRequest = PeriodicWorkRequestBuilder<WallpaperWorker>(4, TimeUnit.HOURS)
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 1, TimeUnit.HOURS)
-            .setConstraints(constraints)
-            .build()
-        WorkManager
-            .getInstance(appContext)
-            .enqueueUniquePeriodicWork(
-                Constants.WALLPAPER_WORKER_NAME,
-                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
-                uploadWorkRequest
-            )
-    }
-
-    fun cancelWallpaperWorker() {
-        WorkManager.getInstance(appContext).cancelUniqueWork(Constants.WALLPAPER_WORKER_NAME)
-        prefs.dailyWallpaperUrl = ""
-        prefs.dailyWallpaper = false
+        if (defaultCheckJob?.isActive == true) return
+        defaultCheckJob = viewModelScope.launch {
+            val isDefault = withContext(Dispatchers.IO) { isOlauncherDefault(appContext) }
+            if (isOlauncherDefault.value != isDefault) {
+                isOlauncherDefault.value = isDefault
+                onLauncherAppsChanged()
+            }
+        }
     }
 
     fun updateHomeAlignment(gravity: Int) {
@@ -473,17 +467,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var privateSpaceJob: Job? = null
+
     fun getPrivateSpaceAppList() {
-        viewModelScope.launch {
-            val handle = getPrivateSpaceUserHandle(appContext)
-            privateSpaceAvailable.value = handle != null
-            if (handle != null) {
-                privateSpaceLocked.value = isPrivateSpaceLocked(appContext, handle)
-                privateSpaceApps.value = getPrivateSpaceApps(appContext, prefs)
-            } else {
-                privateSpaceLocked.value = true
-                privateSpaceApps.value = emptyList()
-            }
+        privateSpaceJob?.cancel()
+        val handle = getPrivateSpaceUserHandle(appContext)
+        if (handle == null) {
+            privateSpaceRows.value = emptyList()
+            return
+        }
+        val locked = isPrivateSpaceLocked(appContext, handle)
+        val header = AppModel.PrivateSpaceHeader(isLocked = locked)
+        privateSpaceRows.value = listOf(header)
+        if (!locked) privateSpaceJob = viewModelScope.launch {
+            privateSpaceRows.value = listOf(header) + getPrivateSpaceApps(appContext, prefs, handle)
         }
     }
 
