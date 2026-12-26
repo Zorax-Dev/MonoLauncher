@@ -1,0 +1,358 @@
+package app.olauncher.reducers
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import androidx.core.widget.ImageViewCompat
+import app.olauncher.R
+import app.olauncher.data.WadaTheme
+import app.olauncher.helper.isEinkDisplay
+import app.olauncher.helper.isSystemAnimationsDisabled
+import com.google.android.material.bottomsheet.BottomSheetDialog
+
+/**
+ * Shared aesthetic monochrome UI kit for MonoLauncher Settings, Usage, and Reducers.
+ * Replaces ugly stock grey AlertDialogs and eliminates white BottomSheet corner artifacts.
+ */
+object MonoUi {
+    fun isDark(context: Context): Boolean = WadaTheme.active(context).isDark
+
+    fun surface(context: Context): Int = WadaTheme.active(context).sheetSurface
+
+    fun cardBg(context: Context): Int = WadaTheme.active(context).card
+
+    fun border(context: Context): Int = WadaTheme.active(context).border
+
+    fun fg(context: Context): Int = WadaTheme.active(context).fg
+    fun fgMuted(context: Context): Int = WadaTheme.active(context).fgMuted
+    fun inverse(context: Context): Int = WadaTheme.active(context).inverse
+    fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    fun animateOk(context: Context): Boolean =
+        !context.isEinkDisplay() && !context.isSystemAnimationsDisabled()
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun applyPressScale(context: Context, view: View) {
+        if (!animateOk(context)) return
+        view.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(90L).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
+                        .setInterpolator(DecelerateInterpolator(1.8f)).start()
+            }
+            false
+        }
+    }
+
+    /** Creates a rounded BottomSheetDialog with transparent backdrop so corners never show white triangles. */
+    fun createSheet(context: Context, title: String, content: (LinearLayout, BottomSheetDialog) -> Unit): BottomSheetDialog {
+        val sheet = BottomSheetDialog(context)
+        val bgColor = surface(context)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                val r = dp(context, 26).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setColor(bgColor)
+            }
+            setPadding(0, dp(context, 10), 0, dp(context, 24))
+            // Drag handle
+            addView(View(context).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 2).toFloat()
+                    setColor(ColorUtils.setAlphaComponent(fgMuted(context), 110))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 4)).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = dp(context, 12)
+                }
+            })
+            addView(TextView(context).apply {
+                text = title
+                setTextColor(fg(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                setPadding(dp(context, 24), dp(context, 4), dp(context, 24), dp(context, 12))
+            })
+        }
+        content(root, sheet)
+        sheet.setContentView(root)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+                ?.setBackgroundColor(Color.TRANSPARENT)
+            sheet.window?.navigationBarColor = bgColor
+        }
+        sheet.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        return sheet
+    }
+
+    fun sheetRow(
+        context: Context,
+        iconRes: Int,
+        title: String,
+        sub: String = "",
+        onClick: () -> Unit,
+    ): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(context, 56)
+        setPadding(dp(context, 24), dp(context, 10), dp(context, 24), dp(context, 10))
+        val outValue = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+        setBackgroundResource(outValue.resourceId)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+        addView(ImageView(context).apply {
+            setImageResource(iconRes)
+            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fg(context)))
+            layoutParams = LinearLayout.LayoutParams(dp(context, 22), dp(context, 22)).apply {
+                marginEnd = dp(context, 18)
+            }
+        })
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            addView(TextView(context).apply {
+                text = title
+                setTextColor(fg(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            })
+            if (sub.isNotBlank()) addView(TextView(context).apply {
+                text = sub
+                setTextColor(fgMuted(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        })
+    }
+
+    fun showNumberSheet(context: Context, title: String, initial: Int, onSave: (Int) -> Unit) {
+        createSheet(context, title) { root, sheet ->
+            val input = styledInput(context, initial.toString(), InputType.TYPE_CLASS_NUMBER, multiline = false)
+            input.setSelection(input.text.length)
+            root.addView(wrapHorizontal(context, input))
+            root.addView(sheetActions(context, "Cancel", "Save",
+                onCancel = { sheet.dismiss() },
+                onConfirm = {
+                    input.text.toString().trim().toIntOrNull()?.let(onSave)
+                    sheet.dismiss()
+                }
+            ))
+        }.show()
+    }
+
+    fun showTextSheet(context: Context, title: String, initial: String, multiline: Boolean, hint: String = "", onSave: (String) -> Unit) {
+        createSheet(context, title) { root, sheet ->
+            val inputType = if (multiline) {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            } else {
+                InputType.TYPE_CLASS_TEXT
+            }
+            val input = styledInput(context, initial, inputType, multiline = multiline, hint = hint)
+            root.addView(wrapHorizontal(context, input))
+            root.addView(sheetActions(context, "Cancel", "Save",
+                onCancel = { sheet.dismiss() },
+                onConfirm = {
+                    onSave(input.text.toString())
+                    sheet.dismiss()
+                }
+            ))
+        }.show()
+    }
+
+    fun showChoiceSheet(context: Context, title: String, options: List<String>, selectedIdx: Int, onPick: (Int) -> Unit) {
+        createSheet(context, title) { root, sheet ->
+            options.forEachIndexed { idx, label ->
+                val selected = idx == selectedIdx
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = dp(context, 52)
+                    setPadding(dp(context, 24), dp(context, 10), dp(context, 24), dp(context, 10))
+                    val outValue = TypedValue()
+                    context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                    setBackgroundResource(outValue.resourceId)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        onPick(idx)
+                        sheet.dismiss()
+                    }
+                    addView(TextView(context).apply {
+                        text = label
+                        setTextColor(fg(context))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                        typeface = Typeface.create(if (selected) "sans-serif" else "sans-serif-medium", if (selected) Typeface.BOLD else Typeface.NORMAL)
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    })
+                    if (selected) addView(ImageView(context).apply {
+                        setImageResource(R.drawable.ic_check)
+                        ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fg(context)))
+                        layoutParams = LinearLayout.LayoutParams(dp(context, 20), dp(context, 20))
+                    })
+                }
+                root.addView(row)
+            }
+        }.show()
+    }
+
+    fun showAppPickerSheet(context: Context, title: String, apps: List<Pair<String, String>>, selected: Set<String>, onSave: (Set<String>) -> Unit) {
+        val chosen = selected.toMutableSet()
+        createSheet(context, title) { root, sheet ->
+            val list = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(context, 16), 0, dp(context, 16), dp(context, 8))
+            }
+            apps.forEach { (pkg, label) ->
+                list.addView(CheckBox(context).apply {
+                    text = label
+                    isChecked = pkg in chosen
+                    setTextColor(fg(context))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    buttonTintList = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(fg(context), fgMuted(context))
+                    )
+                    minHeight = dp(context, 48)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) chosen.add(pkg) else chosen.remove(pkg)
+                    }
+                })
+            }
+            val scroll = ScrollView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, dp(context, 380))
+                addView(list)
+            }
+            root.addView(scroll)
+            root.addView(sheetActions(context, "Cancel", "Save (${chosen.size})",
+                onCancel = { sheet.dismiss() },
+                onConfirm = {
+                    onSave(chosen.toSet())
+                    sheet.dismiss()
+                }
+            ))
+        }.show()
+    }
+
+    fun showMessageSheet(
+        context: Context,
+        title: String,
+        body: String,
+        actionLabel: String = "Okay",
+        cancelLabel: String = "Close",
+        onAction: (() -> Unit)? = null,
+    ) {
+        createSheet(context, title) { root, sheet ->
+            root.addView(TextView(context).apply {
+                text = body
+                setTextColor(fgMuted(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setLineSpacing(dp(context, 4).toFloat(), 1f)
+                setPadding(dp(context, 24), dp(context, 4), dp(context, 24), dp(context, 20))
+            })
+            root.addView(sheetActions(context, if (onAction != null) cancelLabel else null, actionLabel,
+                onCancel = { sheet.dismiss() },
+                onConfirm = {
+                    onAction?.invoke()
+                    sheet.dismiss()
+                }
+            ))
+        }.show()
+    }
+
+    private fun styledInput(
+        context: Context,
+        initial: String,
+        inputType: Int,
+        multiline: Boolean,
+        hint: String = "",
+    ) = EditText(context).apply {
+        this.inputType = inputType
+        this.hint = hint
+        setText(initial)
+        setTextColor(fg(context))
+        setHintTextColor(fgMuted(context))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setPadding(dp(context, 18), dp(context, 14), dp(context, 18), dp(context, 14))
+        if (multiline) {
+            minLines = 4
+            gravity = Gravity.TOP or Gravity.START
+        }
+        background = GradientDrawable().apply {
+            cornerRadius = dp(context, 16).toFloat()
+            setColor(cardBg(context))
+            setStroke(dp(context, 1), border(context))
+        }
+    }
+
+    private fun wrapHorizontal(context: Context, child: View) = FrameLayout(context).apply {
+        setPadding(dp(context, 24), dp(context, 4), dp(context, 24), dp(context, 16))
+        addView(child, FrameLayout.LayoutParams(-1, -2))
+    }
+
+    private fun sheetActions(
+        context: Context,
+        cancelLabel: String?,
+        confirmLabel: String,
+        onCancel: () -> Unit,
+        onConfirm: () -> Unit,
+    ) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(context, 24), dp(context, 4), dp(context, 24), dp(context, 4))
+        if (cancelLabel != null) {
+            addView(TextView(context).apply {
+                text = cancelLabel
+                setTextColor(fgMuted(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                minHeight = dp(context, 48)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 24).toFloat()
+                    setColor(cardBg(context))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(context, 10) }
+                setOnClickListener { onCancel() }
+            })
+        }
+        addView(TextView(context).apply {
+            text = confirmLabel
+            setTextColor(inverse(context))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            minHeight = dp(context, 48)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 24).toFloat()
+                setColor(fg(context))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener { onConfirm() }
+        })
+    }
+}
+

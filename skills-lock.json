@@ -1,0 +1,25 @@
+{
+  "skills": {
+    "motion-design": {
+      "commit": "d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+      "computedHash": "be5bc38a720ec04b0c78ebf33b30e2bc8fde2d0cb3c5d4f37d383059d341802f",
+      "skillPath": "skills/motion-design/SKILL.md",
+      "source": "LottieFiles/motion-design-skill",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "commit": "ec6f956a4c4aff66d1ff1e6eec879010ef582746",
+      "computedHash": "b36b619d5c1c8f445a7b82d76871a673e8a7062810d75e750583d2bae9c08b38",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "wada-colors": {
+      "computedHash": "e304a045188bc352f317a0f6f8892c677ef126616750bf51b87c18dfd3fdb805",
+      "skillPath": "skills/wada-colors/SKILL.md",
+      "source": "Zorax-Dev/wada-colors",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

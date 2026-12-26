@@ -90,4 +90,12 @@
     <string name="keep_current">Zadrži trenutačnu</string>
     <string name="theme_wallpaper_message">Želite li zadržati trenutačnu pozadinu ili odabrati jednobojnu pozadinu koja odgovara temi?</string>
     <string name="offline_privacy">Aplikacije se pretražuju na ovom uređaju. Pokretač nema dopuštenje za pristup internetu.</string>
+    <string name="search_apps">Pretraži aplikacije</string>
+    <string name="settings_title">MonoLauncher postavke</string>
+    <string name="offline_private">Izvan mreže i privatno</string>
+    <string name="advanced">Napredno</string>
+    <string name="sub_home">Broj aplikacija, sat, poravnanje</string>
+    <string name="sub_appearance">Tema, pozadina, font, veličina</string>
+    <string name="sub_gestures">Geste, zaključavanje, tipkovnica</string>
+    <string name="sub_hidden">Prikaži skrivene aplikacije</string>
 </resources><!-- Croatian -->

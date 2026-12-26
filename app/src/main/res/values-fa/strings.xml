@@ -89,4 +89,12 @@
     <string name="shortcut_not_found">میان‌بر یافت نشد</string>
     <string name="unable_to_open_shortcut">باز کردن میان‌بر امکان‌پذیر نیست</string>
     <string name="offline_privacy">جستجوی برنامه‌ها روی همین دستگاه انجام می‌شود. راه‌انداز مجوز دسترسی به اینترنت ندارد.</string>
+    <string name="search_apps">جستجوی برنامه‌ها</string>
+    <string name="settings_title">تنظیمات MonoLauncher</string>
+    <string name="offline_private">آفلاین و خصوصی</string>
+    <string name="advanced">پیشرفته</string>
+    <string name="sub_home">تعداد برنامه‌ها، ساعت، چینش</string>
+    <string name="sub_appearance">تم، تصویر زمینه، فونت، اندازه</string>
+    <string name="sub_gestures">حرکات، قفل، صفحه‌کلید</string>
+    <string name="sub_hidden">نمایش برنامه‌های پنهان</string>
 </resources>

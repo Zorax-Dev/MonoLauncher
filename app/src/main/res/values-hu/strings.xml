@@ -89,4 +89,12 @@
     <string name="keep_current">Jelenlegi megtartása</string>
     <string name="theme_wallpaper_message">Megtartja a jelenlegi háttérképet, vagy a témához illő egyszínű hátteret választ?</string>
     <string name="offline_privacy">Az alkalmazások keresése ezen az eszközön történik. Az indítónak nincs engedélye az internet elérésére.</string>
+    <string name="search_apps">Alkalmazások keresése</string>
+    <string name="settings_title">MonoLauncher beállítások</string>
+    <string name="offline_private">Offline és privát</string>
+    <string name="advanced">Speciális</string>
+    <string name="sub_home">Alkalmazások, óra, igazítás</string>
+    <string name="sub_appearance">Téma, háttérkép, betűtípus, méret</string>
+    <string name="sub_gestures">Gesztusok, zárolás, billentyűzet</string>
+    <string name="sub_hidden">Rejtett alkalmazások megjelenítése</string>
 </resources><!-- Hungarian -->

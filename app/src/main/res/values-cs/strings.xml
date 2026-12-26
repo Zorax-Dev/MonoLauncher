@@ -88,4 +88,12 @@
     <string name="keep_current">Ponechat stávající</string>
     <string name="theme_wallpaper_message">Chcete ponechat stávající tapetu, nebo použít jednobarevnou tapetu podle motivu?</string>
     <string name="offline_privacy">Vyhledávání aplikací probíhá v zařízení. Spouštěč nemá oprávnění k přístupu k internetu.</string>
+    <string name="search_apps">Hledat aplikace</string>
+    <string name="settings_title">Nastavení MonoLauncher</string>
+    <string name="offline_private">Offline a soukromé</string>
+    <string name="advanced">Pokročilé</string>
+    <string name="sub_home">Počet aplikací, hodiny, zarovnání</string>
+    <string name="sub_appearance">Motiv, tapeta, písmo, velikost</string>
+    <string name="sub_gestures">Gesta, zámek, klávesnice</string>
+    <string name="sub_hidden">Zobrazit nebo obnovit skryté aplikace</string>
 </resources>

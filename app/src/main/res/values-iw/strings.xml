@@ -87,4 +87,12 @@
     <string name="keep_current">שמירת הטפט הנוכחי</string>
     <string name="theme_wallpaper_message">לשמור את הטפט הנוכחי או להשתמש ברקע אחיד שמתאים לערכת הנושא?</string>
     <string name="offline_privacy">חיפוש האפליקציות מתבצע במכשיר הזה. למפעיל היישומים אין הרשאת גישה לאינטרנט.</string>
+    <string name="search_apps">חיפוש אפליקציות</string>
+    <string name="settings_title">הגדרות MonoLauncher</string>
+    <string name="offline_private">לא מקוון ופרטי</string>
+    <string name="advanced">מתקדם</string>
+    <string name="sub_home">מספר אפליקציות, שעון, יישור</string>
+    <string name="sub_appearance">ערכת נושא, טפט, גופן, גודל</string>
+    <string name="sub_gestures">מחוות, נעילה, מקלדת</string>
+    <string name="sub_hidden">הצגת אפליקציות מוסתרות</string>
 </resources>

@@ -88,4 +88,12 @@
     <string name="keep_current">Διατήρηση τρέχουσας</string>
     <string name="theme_wallpaper_message">Θέλετε να κρατήσετε την ταπετσαρία σας ή να βάλετε μια μονόχρωμη που ταιριάζει στο θέμα;</string>
     <string name="offline_privacy">Η αναζήτηση εφαρμογών γίνεται στη συσκευή. Η εφαρμογή εκκίνησης δεν έχει άδεια πρόσβασης στο διαδίκτυο.</string>
+    <string name="search_apps">Αναζήτηση εφαρμογών</string>
+    <string name="settings_title">Ρυθμίσεις MonoLauncher</string>
+    <string name="offline_private">Εκτός σύνδεσης &amp; ιδιωτικό</string>
+    <string name="advanced">Προηγμένα</string>
+    <string name="sub_home">Πλήθος, ρολόι, στοίχιση, χρόνος</string>
+    <string name="sub_appearance">Θέμα, ταπετσαρία, γραμματοσειρά, μέγεθος</string>
+    <string name="sub_gestures">Χειρονομίες, κλείδωμα, πληκτρολόγιο</string>
+    <string name="sub_hidden">Προβολή κρυφών εφαρμογών</string>
 </resources>

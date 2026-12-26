@@ -91,4 +91,12 @@
     <string name="keep_current">現在の壁紙を使う</string>
     <string name="theme_wallpaper_message">現在の壁紙を使いますか、それともテーマに合う単色の背景に変更しますか？</string>
     <string name="offline_privacy">アプリはこの端末内で検索します。ランチャーにはインターネットへのアクセス権限がありません。</string>
+    <string name="search_apps">アプリを検索</string>
+    <string name="settings_title">MonoLauncher 設定</string>
+    <string name="offline_private">オフライン・プライバシー重視</string>
+    <string name="advanced">詳細</string>
+    <string name="sub_home">アプリ数・時計・配置・利用時間</string>
+    <string name="sub_appearance">テーマ・壁紙・フォント・サイズ</string>
+    <string name="sub_gestures">スワイプ・ロック・キーボード</string>
+    <string name="sub_hidden">非表示アプリを表示</string>
 </resources> <!-- Japanese -->

@@ -90,4 +90,12 @@
     <string name="keep_current">Garder le fond actuel</string>
     <string name="theme_wallpaper_message">Garder le fond d’écran actuel ou utiliser un fond uni assorti au thème ?</string>
     <string name="offline_privacy">La recherche d’applications se fait sur cet appareil. Le lanceur n’a pas l’autorisation d’accéder à Internet.</string>
+    <string name="search_apps">Rechercher des applications</string>
+    <string name="settings_title">Paramètres MonoLauncher</string>
+    <string name="offline_private">Hors ligne et privé</string>
+    <string name="advanced">Avancé</string>
+    <string name="sub_home">Nombre d’apps, horloge, alignement</string>
+    <string name="sub_appearance">Thème, fond, police, taille</string>
+    <string name="sub_gestures">Gestes, verrouillage, clavier</string>
+    <string name="sub_hidden">Afficher les apps masquées</string>
 </resources><!-- French -->

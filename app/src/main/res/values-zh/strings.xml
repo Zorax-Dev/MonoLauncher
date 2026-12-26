@@ -90,4 +90,12 @@
     <string name="keep_current">保留当前壁纸</string>
     <string name="theme_wallpaper_message">保留当前壁纸，还是使用与主题相配的纯色背景？</string>
     <string name="offline_privacy">应用搜索在此设备上进行。启动器没有访问互联网的权限。</string>
+    <string name="search_apps">搜索应用</string>
+    <string name="settings_title">MonoLauncher 设置</string>
+    <string name="offline_private">离线且注重隐私</string>
+    <string name="advanced">高级</string>
+    <string name="sub_home">应用数量、时钟、对齐、屏幕时间</string>
+    <string name="sub_appearance">主题、壁纸、字体、大小</string>
+    <string name="sub_gestures">手势、双击锁屏、键盘</string>
+    <string name="sub_hidden">查看或恢复隐藏应用</string>
 </resources><!-- Chinese -->

@@ -4,27 +4,46 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import app.olauncher.BuildConfig
 import app.olauncher.MainViewModel
 import app.olauncher.R
 import app.olauncher.data.Constants
+import app.olauncher.data.PaletteTheme
 import app.olauncher.data.Prefs
+import app.olauncher.data.WadaTheme
 import app.olauncher.databinding.DialogTextSizeBinding
 import app.olauncher.databinding.FragmentSettingsBinding
 import app.olauncher.helper.OlDialog
@@ -35,6 +54,7 @@ import app.olauncher.helper.hideStatusBar
 import app.olauncher.helper.isAccessServiceEnabled
 import app.olauncher.helper.isEinkDisplay
 import app.olauncher.helper.isOlauncherDefault
+import app.olauncher.helper.isSystemAnimationsDisabled
 import app.olauncher.helper.isTablet
 import app.olauncher.helper.openAppInfo
 import app.olauncher.helper.setPlainWallpaper
@@ -42,6 +62,11 @@ import app.olauncher.helper.showPopupMenu
 import app.olauncher.helper.showStatusBar
 import app.olauncher.helper.showToast
 import app.olauncher.listener.DeviceAdmin
+import app.olauncher.reducers.MonoUi
+import app.olauncher.reducers.ReducerEngine
+import app.olauncher.reducers.ReducerStore
+import app.olauncher.reducers.SettingsReducersUi
+import app.olauncher.reducers.SettingsUsageUi
 
 class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListener {
 
@@ -53,6 +78,26 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     private var _binding: FragmentSettingsBinding? = null
     private val binding get() = _binding!!
     private var dialog: OlDialog? = null
+    private var currentPage: View? = null
+    private var animateMotion = true
+    private var subPageBackCallback: OnBackPressedCallback? = null
+    private var reducersUi: SettingsReducersUi? = null
+    private var usageUi: SettingsUsageUi? = null
+    private var pendingCsvData: String = ""
+    private val enterCurve = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+    private val exitCurve = PathInterpolator(0.3f, 0f, 1f, 1f)
+    private val detailStack = ArrayDeque<Pair<String, (LinearLayout) -> Unit>>()
+
+    private val exportCsvLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+            uri ?: return@registerForActivityResult
+            runCatching {
+                requireContext().contentResolver.openOutputStream(uri)?.use { it.write(pendingCsvData.toByteArray()) }
+                requireContext().showToast("CSV exported offline")
+            }.onFailure {
+                requireContext().showToast("Export failed")
+            }
+        }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentSettingsBinding.inflate(inflater, container, false)
@@ -62,6 +107,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
+        animateMotion = !requireContext().isEinkDisplay() && !requireContext().isSystemAnimationsDisabled()
         viewModel = activity?.run {
             ViewModelProvider(this)[MainViewModel::class.java]
         } ?: throw Exception("Invalid Activity")
@@ -70,6 +116,35 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         deviceManager = requireContext().getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         componentName = ComponentName(requireContext(), DeviceAdmin::class.java)
         checkAdminPermission()
+
+        currentPage = binding.pageHub
+        applyWindowInsets()
+        setupSubPageBack()
+        reducersUi = SettingsReducersUi(
+            context = requireContext(),
+            activity = requireActivity(),
+            scope = viewLifecycleOwner.lifecycleScope,
+            showDialog = ::showDialog,
+            reducersContainer = binding.reducersContent,
+            onPushDetail = ::openDetailPage,
+        )
+        usageUi = SettingsUsageUi(
+            context = requireContext(),
+            activity = requireActivity(),
+            scope = viewLifecycleOwner.lifecycleScope,
+            container = binding.usageContent,
+            onExportCsv = { csv ->
+                pendingCsvData = csv
+                exportCsvLauncher.launch("monolauncher-usage.csv")
+            },
+            onOpenDetail = ::openDetailPage,
+            onAddBlockedApps = { pkgs ->
+                ReducerStore.update(requireContext()) {
+                    it.copy(appBlocker = it.appBlocker.copy(packages = it.appBlocker.packages + pkgs))
+                }
+                ReducerEngine.applyStateFromUi(requireContext())
+            },
+        )
 
         binding.homeAppsNum.text = prefs.homeAppsNum.toString()
         populateKeyboardText()
@@ -84,10 +159,36 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         populateSwipeApps()
         initClickListeners()
         initObservers()
+        applyWadaTheme()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        populateLockSettings()
+        populateScreenTimeOnOff()
+        when (currentPage) {
+            binding.pageReducers -> reducersUi?.renderHub()
+            binding.pageUsage -> usageUi?.onShown()
+            binding.pageDetail -> detailStack.lastOrNull()?.second?.invoke(binding.detailContent)
+        }
     }
 
     override fun onClick(view: View) {
         when (view.id) {
+            R.id.catUsage -> {
+                showPage(binding.pageUsage)
+                usageUi?.onShown()
+            }
+            R.id.catReducers -> {
+                reducersUi?.renderHub()
+                showPage(binding.pageReducers)
+            }
+            R.id.catHome -> showPage(binding.pageHome)
+            R.id.catAppearance -> showPage(binding.pageAppearance)
+            R.id.catGestures -> showPage(binding.pageGestures)
+            R.id.catHidden -> showHiddenApps()
+            R.id.catAdvanced -> showPage(binding.pageAdvanced)
+
             R.id.olauncherHiddenApps -> showHiddenApps()
             R.id.screenTimeOnOff -> viewModel.showDialog.postValue(Constants.Dialog.DIGITAL_WELLBEING)
             R.id.appInfo -> openAppInfo(requireContext(), Process.myUserHandle(), BuildConfig.APPLICATION_ID)
@@ -142,7 +243,131 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         return true
     }
 
+    private fun applyWindowInsets() {
+        val bottomExtra = (24 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mainActivityLayout) { _, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            binding.scrollView.setPadding(0, sys.top, 0, sys.bottom + bottomExtra)
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.mainActivityLayout)
+    }
+
+    private fun openDetailPage(title: String, render: (LinearLayout) -> Unit) {
+        detailStack.addLast(title to render)
+        binding.detailHeaderTitle.text = title
+        render(binding.detailContent)
+        if (currentPage === binding.pageDetail) {
+            binding.scrollView.scrollTo(0, 0)
+            if (animateMotion) {
+                binding.detailContent.alpha = 0f
+                binding.detailContent.translationX = 24f * resources.displayMetrics.density
+                binding.detailContent.animate().alpha(1f).translationX(0f).setDuration(240L)
+                    .setInterpolator(enterCurve).start()
+            }
+        } else {
+            showPage(binding.pageDetail, forward = true)
+        }
+    }
+
+    private fun navigateUpOneLevel() {
+        if (currentPage === binding.pageDetail) {
+            if (detailStack.isNotEmpty()) detailStack.removeLast()
+            val prev = detailStack.lastOrNull()
+            if (prev != null) {
+                binding.detailHeaderTitle.text = prev.first
+                prev.second(binding.detailContent)
+                binding.scrollView.scrollTo(0, 0)
+                if (animateMotion) {
+                    binding.detailContent.alpha = 0f
+                    binding.detailContent.translationX = -20f * resources.displayMetrics.density
+                    binding.detailContent.animate().alpha(1f).translationX(0f).setDuration(200L)
+                        .setInterpolator(enterCurve).start()
+                }
+            } else {
+                reducersUi?.renderHub()
+                showPage(binding.pageReducers, forward = false)
+            }
+        } else {
+            usageUi?.onHidden()
+            showPage(binding.pageHub, forward = false)
+        }
+    }
+
+    private fun setupSubPageBack() {
+        val callback = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = navigateUpOneLevel()
+        }
+        subPageBackCallback = callback
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
+    }
+
+    // Smooth horizontal push/pop between the settings hub and each category page (matches setting-drawer.mp4).
+    private fun showPage(target: View, forward: Boolean = true) {
+        val outgoing = currentPage ?: binding.pageHub
+        if (outgoing === target) return
+        currentPage = target
+        val isSubPage = target !== binding.pageHub
+        subPageBackCallback?.isEnabled = isSubPage
+        binding.scrollView.scrollTo(0, 0)
+
+        outgoing.animate().cancel()
+        target.animate().cancel()
+
+        if (!animateMotion) {
+            outgoing.visibility = View.GONE
+            outgoing.alpha = 1f
+            outgoing.translationX = 0f
+            target.visibility = View.VISIBLE
+            target.alpha = 1f
+            target.translationX = 0f
+            return
+        }
+
+        val density = resources.displayMetrics.density
+        val outShift = (if (forward) -20f else 24f) * density
+        val inStart = (if (forward) 28f else -20f) * density
+        val duration = if (forward) 260L else 200L
+
+        outgoing.animate()
+            .alpha(0f)
+            .translationX(outShift)
+            .setDuration(120L)
+            .setInterpolator(exitCurve)
+            .withEndAction {
+                if (_binding != null && currentPage !== outgoing) {
+                    outgoing.visibility = View.GONE
+                    outgoing.translationX = 0f
+                    outgoing.alpha = 1f
+                }
+            }
+            .start()
+
+        target.alpha = 0f
+        target.translationX = inStart
+        target.visibility = View.VISIBLE
+        target.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(duration)
+            .setInterpolator(enterCurve)
+            .start()
+    }
+
     private fun initClickListeners() {
+        listOf(
+            binding.catUsage, binding.catReducers, binding.catHome,
+            binding.catAppearance, binding.catGestures, binding.catHidden,
+            binding.catAdvanced,
+        ).forEach { MonoUi.applyPressScale(requireContext(), it) }
+        binding.catUsage.setOnClickListener(this)
+        binding.catReducers.setOnClickListener(this)
+        binding.catHome.setOnClickListener(this)
+        binding.catAppearance.setOnClickListener(this)
+        binding.catGestures.setOnClickListener(this)
+        binding.catHidden.setOnClickListener(this)
+        binding.catAdvanced.setOnClickListener(this)
+
         binding.olauncherHiddenApps.setOnClickListener(this)
         binding.appInfo.setOnClickListener(this)
         binding.setLauncher.setOnClickListener(this)
@@ -175,7 +400,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         prefs.firstSettingsOpen = false
         viewModel.isOlauncherDefault.observe(viewLifecycleOwner) {
             if (it) {
-                binding.setLauncher.text = getString(R.string.change_default_launcher)
+                binding.setLauncherLabel.text = getString(R.string.change_default_launcher)
             }
         }
         viewModel.homeAppAlignment.observe(viewLifecycleOwner) {
@@ -224,16 +449,174 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         }
     }
 
-    // "System" stays hidden unless the row is long pressed
+    // Scrollable Wada Colors theme picker with 2/3/4-part color swatch icon boxes.
     private fun showAppThemeMenu(anchor: View, showSystem: Boolean) {
-        anchor.showPopupMenu(
-            R.menu.app_theme,
-            configure = { menu -> menu.findItem(R.id.themeSystem).isVisible = showSystem }
-        ) { item ->
-            when (item.itemId) {
-                R.id.themeLight -> updateTheme(AppCompatDelegate.MODE_NIGHT_NO)
-                R.id.themeDark -> updateTheme(AppCompatDelegate.MODE_NIGHT_YES)
-                R.id.themeSystem -> updateTheme(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        val ctx = requireContext()
+        val active = WadaTheme.active(ctx)
+        val themes = WadaTheme.all
+        MonoUi.createSheet(ctx, "Theme (${themes.size})") { root, sheet ->
+            val list = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, MonoUi.dp(ctx, 8))
+            }
+            if (showSystem) {
+                list.addView(MonoUi.sheetRow(ctx, R.drawable.ic_settings_appearance, getString(R.string.system_default), "Follow Android light/dark") {
+                    sheet.dismiss()
+                    prefs.wadaThemeId = ""
+                    updateTheme(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+                })
+            }
+            themes.forEach { t ->
+                val selected = t.id == active.id
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = MonoUi.dp(ctx, 60)
+                    setPadding(MonoUi.dp(ctx, 22), MonoUi.dp(ctx, 8), MonoUi.dp(ctx, 22), MonoUi.dp(ctx, 8))
+                    val out = TypedValue()
+                    ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
+                    setBackgroundResource(out.resourceId)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        sheet.dismiss()
+                        selectWadaTheme(t)
+                    }
+                }
+                row.addView(PaletteSwatchView(ctx).apply {
+                    colors = t.swatches.map(Color::parseColor)
+                    strokeColor = active.border
+                    layoutParams = LinearLayout.LayoutParams(MonoUi.dp(ctx, 36), MonoUi.dp(ctx, 36)).apply {
+                        marginEnd = MonoUi.dp(ctx, 16)
+                    }
+                })
+                row.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    addView(TextView(ctx).apply {
+                        text = t.name
+                        setTextColor(active.fg)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                        typeface = Typeface.create(
+                            if (selected) "sans-serif" else "sans-serif-medium",
+                            if (selected) Typeface.BOLD else Typeface.NORMAL,
+                        )
+                    })
+                    addView(TextView(ctx).apply {
+                        val modeLabel = if (t.isDark) "Dark" else "Light"
+                        text = "${t.swatches.size} colors · $modeLabel"
+                        setTextColor(active.fgMuted)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    })
+                })
+                if (selected) row.addView(ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_check)
+                    ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(active.fg))
+                    layoutParams = LinearLayout.LayoutParams(MonoUi.dp(ctx, 20), MonoUi.dp(ctx, 20))
+                })
+                list.addView(row)
+            }
+            val scroll = ScrollView(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, MonoUi.dp(ctx, 440))
+                addView(list)
+            }
+            root.addView(scroll)
+        }.show()
+    }
+
+    private fun selectWadaTheme(theme: PaletteTheme) {
+        val targetMode = if (theme.isDark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+        val modeChanged = AppCompatDelegate.getDefaultNightMode() != targetMode
+        prefs.wadaThemeId = theme.id
+        prefs.appTheme = targetMode
+        populateAppThemeText()
+        if (modeChanged) {
+            AppCompatDelegate.setDefaultNightMode(targetMode)
+            requireActivity().recreate()
+        } else {
+            applyWadaTheme()
+            reducersUi?.renderHub()
+            if (currentPage === binding.pageUsage) usageUi?.onShown()
+        }
+    }
+
+    private fun applyWadaTheme() {
+        val ctx = requireContext()
+        val t = WadaTheme.active(ctx)
+        val defaultMuted = ctx.getColorFromAttr(R.attr.sectionHeaderColor)
+        binding.mainActivityLayout.setBackgroundColor(t.bg)
+        binding.detailHeaderTitle.setTextColor(t.fg)
+        val staticPages = listOf(
+            binding.pageHub, binding.pageHome, binding.pageAppearance,
+            binding.pageGestures, binding.pageAdvanced,
+        )
+        staticPages.forEach { tintStaticTree(it, t, defaultMuted) }
+        // Keep Reducers and Usage header titles matched to the active Wada palette.
+        (binding.pageReducers.getChildAt(0) as? TextView)?.setTextColor(t.fg)
+        populateAppThemeText()
+    }
+
+    private fun tintStaticTree(view: View, t: PaletteTheme, defaultMuted: Int) {
+        val d = resources.displayMetrics.density
+        when (view) {
+            is FrameLayout -> {
+                if ((view.background != null && view.layoutParams.width in 1..(60 * d).toInt())
+                    || view.tag == "badge_strong" || view.tag == "badge_subtle"
+                ) {
+                    val strong = view.tag == "badge_strong" ||
+                        (view.tag == null && (view.parent as? View)?.let { it.id == R.id.catUsage || it.id == R.id.catReducers } == true)
+                    view.tag = if (strong) "badge_strong" else "badge_subtle"
+                    view.background = GradientDrawable().apply {
+                        cornerRadius = 13f * d
+                        setColor(if (strong) t.badgeStrong else t.badgeSubtle)
+                    }
+                    val iconTint = if (strong) t.badgeStrongIcon else t.badgeSubtleIcon
+                    for (i in 0 until view.childCount) {
+                        (view.getChildAt(i) as? ImageView)?.let {
+                            ImageViewCompat.setImageTintList(it, ColorStateList.valueOf(iconTint))
+                        }
+                    }
+                    return
+                }
+            }
+            is LinearLayout -> {
+                if (view.background != null && (view.tag == "card" || view.tag == null)) {
+                    view.tag = "card"
+                    view.background = GradientDrawable().apply {
+                        cornerRadius = 18f * d
+                        setColor(t.card)
+                        setStroke(1, t.border)
+                    }
+                }
+            }
+            is TextView -> {
+                if (view.tag == "card" || (view.background != null && view.tag == null && (view.id == R.id.wallpaper || view.id == R.id.aboutOlauncher || view.id == R.id.privacy))) {
+                    view.tag = "card"
+                    view.background = GradientDrawable().apply {
+                        cornerRadius = 18f * d
+                        setColor(t.card)
+                        setStroke(1, t.border)
+                    }
+                }
+                val isMuted = when (view.getTag(R.id.tag_text_role)) {
+                    "muted" -> true
+                    "fg" -> false
+                    else -> {
+                        val guessed = view.currentTextColor == defaultMuted
+                        view.setTag(R.id.tag_text_role, if (guessed) "muted" else "fg")
+                        guessed
+                    }
+                }
+                view.setTextColor(if (isMuted) t.fgMuted else t.fg)
+            }
+            is ImageView -> {
+                val isHeroLogo = view.layoutParams.width >= (48 * d).toInt()
+                ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(if (isHeroLogo) t.fg else t.fgMuted))
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                tintStaticTree(view.getChildAt(i), t, defaultMuted)
             }
         }
     }
@@ -463,10 +846,11 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     }
 
     private fun populateAppThemeText(appTheme: Int = prefs.appTheme) {
-        when (appTheme) {
-            AppCompatDelegate.MODE_NIGHT_YES -> binding.appThemeText.text = getString(R.string.dark)
-            AppCompatDelegate.MODE_NIGHT_NO -> binding.appThemeText.text = getString(R.string.light)
-            else -> binding.appThemeText.text = getString(R.string.system_default)
+        val active = WadaTheme.find(prefs.wadaThemeId)
+        binding.appThemeText.text = active?.name ?: when (appTheme) {
+            AppCompatDelegate.MODE_NIGHT_YES -> getString(R.string.dark)
+            AppCompatDelegate.MODE_NIGHT_NO -> getString(R.string.light)
+            else -> getString(R.string.system_default)
         }
     }
 
@@ -557,6 +941,21 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         dialog?.dismiss()
         dialog = null
         applyTextSizeScale()
+        binding.pageHub.animate().cancel()
+        binding.pageUsage.animate().cancel()
+        binding.pageReducers.animate().cancel()
+        binding.pageDetail.animate().cancel()
+        binding.pageHome.animate().cancel()
+        binding.pageAppearance.animate().cancel()
+        binding.pageGestures.animate().cancel()
+        binding.pageAdvanced.animate().cancel()
+        usageUi?.onHidden()
+        usageUi = null
+        detailStack.clear()
+        subPageBackCallback?.remove()
+        subPageBackCallback = null
+        reducersUi = null
+        currentPage = null
         super.onDestroyView()
         _binding = null
     }

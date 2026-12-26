@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import app.olauncher.R
 import app.olauncher.data.Prefs
+import app.olauncher.reducers.ReducerEngine
 
 class MyAccessibilityService : AccessibilityService() {
 
@@ -16,26 +17,35 @@ class MyAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         Prefs(applicationContext).lockModeOn = true
+        ReducerEngine.attach(this)
         super.onServiceConnected()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         try {
-            val source: AccessibilityNodeInfo = event.source ?: return
-            if (source.className != "android.widget.FrameLayout") return
-
-            when (source.contentDescription) {
-                getString(R.string.lock_layout_description) -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                        performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                val source: AccessibilityNodeInfo? = event.source
+                if (source != null &&
+                    source.className == "android.widget.FrameLayout" &&
+                    source.contentDescription == getString(R.string.lock_layout_description) &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ) {
+                    performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+                    return
                 }
             }
-        } catch (e: Exception) {
+            if (ReducerEngine.hasActiveAccessibilityReducer()) {
+                ReducerEngine.onAccessibilityEvent(this, event)
+            }
+        } catch (_: Exception) {
             return
         }
     }
 
-    override fun onInterrupt() {
+    override fun onInterrupt() = Unit
 
+    override fun onDestroy() {
+        ReducerEngine.detach(this)
+        super.onDestroy()
     }
 }

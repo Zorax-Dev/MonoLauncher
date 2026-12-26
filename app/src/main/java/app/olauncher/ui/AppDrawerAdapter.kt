@@ -2,6 +2,7 @@ package app.olauncher.ui
 
 import android.content.Context
 import android.content.pm.LauncherApps
+import android.content.res.ColorStateList
 import android.os.UserHandle
 import android.view.LayoutInflater
 import android.view.View
@@ -10,14 +11,17 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Filter
 import android.widget.Filterable
 import androidx.core.view.isVisible
+import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.olauncher.R
 import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
+import app.olauncher.data.WadaTheme
 import app.olauncher.databinding.AdapterAppDrawerBinding
 import app.olauncher.databinding.AdapterPrivateSpaceHeaderBinding
+import app.olauncher.databinding.AdapterSectionHeaderBinding
 import app.olauncher.helper.appLabelMatches
 import app.olauncher.helper.hideKeyboard
 import app.olauncher.helper.isSystemApp
@@ -33,11 +37,13 @@ class AppDrawerAdapter(
     private val appRenameListener: (AppModel, String) -> Unit,
     private val privateSpaceToggleListener: () -> Unit = {},
     private val privateSpaceSettingsListener: () -> Unit = {},
+    private val onFilterResult: ((Int) -> Unit)? = null,
 ) : ListAdapter<AppModel, RecyclerView.ViewHolder>(DIFF_CALLBACK), Filterable {
 
     companion object {
         const val VIEW_TYPE_APP = 0
         const val VIEW_TYPE_PRIVATE_HEADER = 1
+        const val VIEW_TYPE_SECTION_HEADER = 2
 
         val DIFF_CALLBACK = object : DiffUtil.ItemCallback<AppModel>() {
             override fun areItemsTheSame(oldItem: AppModel, newItem: AppModel): Boolean = when {
@@ -49,6 +55,9 @@ class AppDrawerAdapter(
 
                 oldItem is AppModel.PrivateSpaceHeader && newItem is AppModel.PrivateSpaceHeader -> true
 
+                oldItem is AppModel.SectionHeader && newItem is AppModel.SectionHeader ->
+                    oldItem.letter == newItem.letter
+
                 else -> false
             }
 
@@ -57,9 +66,6 @@ class AppDrawerAdapter(
         }
     }
 
-    private var autoLaunch = true
-    private var autoLaunchedQuery: String? = null
-    var allowAutoLaunch = true
     private val appFilter = createAppFilter()
     private val myUserHandle = android.os.Process.myUserHandle()
 
@@ -69,6 +75,7 @@ class AppDrawerAdapter(
     override fun getItemViewType(position: Int): Int {
         return when (appFilteredList.getOrNull(position)) {
             is AppModel.PrivateSpaceHeader -> VIEW_TYPE_PRIVATE_HEADER
+            is AppModel.SectionHeader -> VIEW_TYPE_SECTION_HEADER
             else -> VIEW_TYPE_APP
         }
     }
@@ -77,6 +84,14 @@ class AppDrawerAdapter(
         return when (viewType) {
             VIEW_TYPE_PRIVATE_HEADER -> PrivateSpaceHeaderViewHolder(
                 AdapterPrivateSpaceHeaderBinding.inflate(
+                    LayoutInflater.from(parent.context),
+                    parent,
+                    false
+                )
+            )
+
+            VIEW_TYPE_SECTION_HEADER -> SectionHeaderViewHolder(
+                AdapterSectionHeaderBinding.inflate(
                     LayoutInflater.from(parent.context),
                     parent,
                     false
@@ -106,6 +121,10 @@ class AppDrawerAdapter(
                     )
                 }
 
+                is SectionHeaderViewHolder -> {
+                    if (appModel is AppModel.SectionHeader) holder.bind(appModel.letter, appLabelGravity)
+                }
+
                 is ViewHolder -> holder.bind(
                     flag,
                     appLabelGravity,
@@ -128,49 +147,27 @@ class AppDrawerAdapter(
     private fun createAppFilter(): Filter {
         return object : Filter() {
             override fun performFiltering(charSearch: CharSequence?): FilterResults {
-                autoLaunch = allowAutoLaunch && (charSearch?.startsWith(" ")?.not() ?: true)
-
-                val appFilteredList = (if (charSearch.isNullOrBlank()) appsList
+                val filtered = if (charSearch.isNullOrBlank()) appsList
                 else appsList.filter { app ->
-                    app !is AppModel.PrivateSpaceHeader && appLabelMatches(app.appLabel, charSearch)
-                } as MutableList<AppModel>)
+                    app !is AppModel.PrivateSpaceHeader
+                        && app !is AppModel.SectionHeader
+                        && app.appPackage.isNotEmpty()
+                        && appLabelMatches(app.appLabel, charSearch)
+                }.toMutableList()
 
-                val filterResults = FilterResults()
-                filterResults.values = appFilteredList
-                return filterResults
+                return FilterResults().apply { values = filtered }
             }
 
             @Suppress("UNCHECKED_CAST")
             override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
                 results?.values?.let {
-                    val items = it as MutableList<AppModel>
-                    appFilteredList = items
-                    submitList(appFilteredList) {
-                        autoLaunch(constraint?.toString())
-                    }
+                    appFilteredList = it as MutableList<AppModel>
+                    submitList(appFilteredList)
+                    onFilterResult?.invoke(appFilteredList.count { item ->
+                        item !is AppModel.PrivateSpaceHeader && item !is AppModel.SectionHeader && item.appPackage.isNotEmpty()
+                    })
                 }
             }
-        }
-    }
-
-    private fun autoLaunch(query: String?) {
-        // App list refreshes re-run the current query, so launch only once until it changes
-        if (query == autoLaunchedQuery) return
-        autoLaunchedQuery = null
-        try {
-            if (itemCount == 1
-                && autoLaunch
-                && flag == Constants.FLAG_LAUNCH_APP
-                && appFilteredList.isNotEmpty()
-                && appFilteredList[0] !is AppModel.PrivateSpaceHeader
-                // Skip the empty bottom-padding item, left alone when the app list is empty
-                && appFilteredList[0].appPackage.isNotEmpty()
-            ) {
-                autoLaunchedQuery = query
-                appClickListener(appFilteredList[0], null)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
     }
 
@@ -193,10 +190,24 @@ class AppDrawerAdapter(
 
     fun launchFirstInList(query: String): Boolean {
         val first = appsList.firstOrNull {
-            it !is AppModel.PrivateSpaceHeader && it.appPackage.isNotEmpty() && appLabelMatches(it.appLabel, query)
+            it !is AppModel.PrivateSpaceHeader
+                && it !is AppModel.SectionHeader
+                && it.appPackage.isNotEmpty()
+                && appLabelMatches(it.appLabel, query)
         } ?: return false
         appClickListener(first, null)
         return true
+    }
+
+    class SectionHeaderViewHolder(private val binding: AdapterSectionHeaderBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(letter: Char, gravity: Int) {
+            val t = WadaTheme.active(binding.root.context)
+            binding.sectionTitle.text = letter.toString()
+            binding.sectionTitle.gravity = gravity
+            binding.sectionTitle.setTextColor(t.fg)
+            binding.sectionTick.setBackgroundColor(t.accent)
+        }
     }
 
     class PrivateSpaceHeaderViewHolder(private val binding: AdapterPrivateSpaceHeaderBinding) :
@@ -206,6 +217,7 @@ class AppDrawerAdapter(
             toggleListener: () -> Unit,
             settingsListener: () -> Unit,
         ) = with(binding) {
+            privateSpaceTitle.setTextColor(WadaTheme.active(root.context).fgMuted)
             privateSpaceTitle.gravity = appLabelGravity
             privateSpaceTitle.setOnClickListener { toggleListener() }
             privateSpaceTitle.setOnLongClickListener {
@@ -228,9 +240,22 @@ class AppDrawerAdapter(
             appHideListener: (AppModel, Int) -> Unit,
             appRenameListener: (AppModel, String) -> Unit,
         ) = with(binding) {
+            val t = WadaTheme.active(root.context)
             appHideLayout.visibility = View.GONE
             renameLayout.visibility = View.GONE
             appTitle.visibility = View.VISIBLE
+            appTitle.setTextColor(t.fg)
+            ImageViewCompat.setImageTintList(otherProfileIndicator, ColorStateList.valueOf(t.accent))
+            appHideLayout.setBackgroundColor(t.card)
+            val fgList = ColorStateList.valueOf(t.fg)
+            listOf(appDelete, appRename, appHide, appInfo, appMenuClose, tvSaveRename, appRenameClose).forEach {
+                it.setTextColor(t.fg)
+                it.setShadowLayer(0f, 0f, 0f, 0)
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(it, fgList)
+            }
+            etAppRename.setTextColor(t.fg)
+            etAppRename.setHintTextColor(t.fgMuted)
+            etAppRename.setShadowLayer(0f, 0f, 0f, 0)
 
             // Show indicators in title based on app type and state
             appTitle.text = buildString {

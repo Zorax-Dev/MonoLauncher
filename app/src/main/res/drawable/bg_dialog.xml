@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/rounded_rectangle_dark"
-    android:inset="20dp" />
+    android:inset="20dp">
+    <shape android:shape="rectangle">
+        <solid android:color="#FFEEECE5" />
+        <corners android:radius="24dp" />
+        <stroke
+            android:width="1px"
+            android:color="#1F1A1815" />
+    </shape>
+</inset>

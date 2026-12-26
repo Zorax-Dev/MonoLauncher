@@ -88,4 +88,12 @@
     <string name="keep_current">Behold gjeldende</string>
     <string name="theme_wallpaper_message">Vil du beholde bakgrunnen eller bruke en ensfarget bakgrunn som passer til temaet?</string>
     <string name="offline_privacy">Appsøket skjer på denne enheten. Startskjermen har ikke tillatelse til å bruke internett.</string>
+    <string name="search_apps">Søk i apper</string>
+    <string name="settings_title">MonoLauncher-innstillinger</string>
+    <string name="offline_private">Frakoblet og privat</string>
+    <string name="advanced">Avansert</string>
+    <string name="sub_home">Appantall, klokke, justering</string>
+    <string name="sub_appearance">Tema, bakgrunn, skrift, størrelse</string>
+    <string name="sub_gestures">Bevegelser, lås, tastatur</string>
+    <string name="sub_hidden">Vis skjulte apper</string>
 </resources>

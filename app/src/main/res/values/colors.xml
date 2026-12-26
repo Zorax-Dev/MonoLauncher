@@ -4,26 +4,30 @@
     <color name="colorPrimaryDark">@android:color/darker_gray</color>
     <color name="colorAccent">#FFEB3B</color>
 
-    <!--White-->
-    <color name="white">#FFFFFF</color>
-    <color name="whiteTrans80">#CCFFFFFF</color>
-    <color name="whiteTrans50">#80FFFFFF</color>
-    <color name="whiteInverse">#000000</color>
-    <color name="whiteInverseTrans10">#1A000000</color>
-    <color name="whiteInverseTrans25">#40000000</color>
-    <color name="whiteInverseTrans50">#80000000</color>
-    <color name="whiteInverseTrans80">#CC000000</color>
-    <color name="whiteInverseTrans90">#E6000000</color>
+    <!--White (dark theme foregrounds)-->
+    <color name="white">#F5F5F7</color>
+    <color name="whiteTrans80">#CCF5F5F7</color>
+    <color name="whiteTrans50">#80F5F5F7</color>
+    <color name="whiteInverse">#0A0A0D</color>
+    <color name="whiteInverseTrans10">#1A0A0A0D</color>
+    <color name="whiteInverseTrans25">#BF0A0A0D</color>
+    <color name="whiteInverseTrans50">#800A0A0D</color>
+    <color name="whiteInverseTrans80">#CC0A0A0D</color>
+    <color name="whiteInverseTrans90">#E60A0A0D</color>
 
-    <!--Black-->
-    <color name="black">#000000</color>
-    <color name="blackTrans80">#CC000000</color>
-    <color name="blackTrans50">#80000000</color>
-    <color name="blackInverse">#FFFFFF</color>
-    <color name="blackInverseTrans10">#1AFFFFFF</color>
-    <color name="blackInverseTrans25">#40FFFFFF</color>
-    <color name="blackInverseTrans50">#80FFFFFF</color>
-    <color name="blackInverseTrans80">#CCFFFFFF</color>
-    <color name="blackInverseTrans90">#E6FFFFFF</color>
+    <!--Black (light theme foregrounds)-->
+    <color name="black">#111318</color>
+    <color name="blackTrans80">#CC111318</color>
+    <color name="blackTrans50">#80111318</color>
+    <color name="blackInverse">#FAFAFC</color>
+    <color name="blackInverseTrans10">#1AFAFAFC</color>
+    <color name="blackInverseTrans25">#CCFAFAFC</color>
+    <color name="blackInverseTrans50">#80FAFAFC</color>
+    <color name="blackInverseTrans80">#CCFAFAFC</color>
+    <color name="blackInverseTrans90">#E6FAFAFC</color>
+
+    <!--Section Headers (calm slate-silver hue, distinct from primary app text)-->
+    <color name="sectionHeaderLight">#3E4C5E</color>
+    <color name="sectionHeaderDark">#C4CDD9</color>
 
 </resources>

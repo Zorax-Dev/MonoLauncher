@@ -90,4 +90,12 @@
     <string name="keep_current">Pertahankan saat ini</string>
     <string name="theme_wallpaper_message">Pertahankan wallpaper saat ini atau gunakan warna polos yang sesuai dengan tema?</string>
     <string name="offline_privacy">Pencarian aplikasi dilakukan di perangkat ini. Peluncur tidak memiliki izin untuk mengakses internet.</string>
+    <string name="search_apps">Cari aplikasi</string>
+    <string name="settings_title">Setelan MonoLauncher</string>
+    <string name="offline_private">Luring &amp; privat</string>
+    <string name="advanced">Lanjutan</string>
+    <string name="sub_home">Jumlah aplikasi, jam, perataan</string>
+    <string name="sub_appearance">Tema, wallpaper, font, ukuran</string>
+    <string name="sub_gestures">Gestur, kunci, keyboard</string>
+    <string name="sub_hidden">Lihat aplikasi tersembunyi</string>
 </resources><!-- Indonesian -->

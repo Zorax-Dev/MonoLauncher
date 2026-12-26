@@ -90,4 +90,12 @@
     <string name="keep_current">Mevcut olanı koru</string>
     <string name="theme_wallpaper_message">Mevcut duvar kâğıdı korunsun mu, yoksa temaya uygun düz bir renk mi kullanılsın?</string>
     <string name="offline_privacy">Uygulamalar bu cihazda aranır. Başlatıcının internete erişim izni yoktur.</string>
+    <string name="search_apps">Uygulama ara</string>
+    <string name="settings_title">MonoLauncher Ayarları</string>
+    <string name="offline_private">Çevrimdışı ve gizli</string>
+    <string name="advanced">Gelişmiş</string>
+    <string name="sub_home">Uygulama sayısı, saat, hizalama</string>
+    <string name="sub_appearance">Tema, duvar kâğıdı, yazı tipi, boyut</string>
+    <string name="sub_gestures">Hareketler, kilit, klavye</string>
+    <string name="sub_hidden">Gizli uygulamaları göster</string>
 </resources><!-- Turkish -->

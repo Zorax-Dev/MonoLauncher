@@ -90,4 +90,12 @@
     <string name="keep_current">Залишити поточні</string>
     <string name="theme_wallpaper_message">Залишити поточні шпалери чи вибрати однотонне тло в колір теми?</string>
     <string name="offline_privacy">Пошук застосунків виконується на цьому пристрої. Лаунчер не має дозволу на доступ до інтернету.</string>
+    <string name="search_apps">Пошук застосунків</string>
+    <string name="settings_title">Налаштування MonoLauncher</string>
+    <string name="offline_private">Офлайн і приватно</string>
+    <string name="advanced">Додатково</string>
+    <string name="sub_home">Кількість, годинник, вирівнювання</string>
+    <string name="sub_appearance">Тема, шпалери, шрифт, розмір</string>
+    <string name="sub_gestures">Жести, блокування, клавіатура</string>
+    <string name="sub_hidden">Показати приховані застосунки</string>
 </resources><!-- Ukrainian -->

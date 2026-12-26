@@ -90,4 +90,12 @@
     <string name="keep_current">Zachowaj obecną</string>
     <string name="theme_wallpaper_message">Zachować obecną tapetę czy ustawić jednolite tło pasujące do motywu?</string>
     <string name="offline_privacy">Wyszukiwanie aplikacji odbywa się na tym urządzeniu. Program uruchamiający nie ma uprawnień do korzystania z internetu.</string>
+    <string name="search_apps">Szukaj aplikacji</string>
+    <string name="settings_title">Ustawienia MonoLauncher</string>
+    <string name="offline_private">Offline i prywatnie</string>
+    <string name="advanced">Zaawansowane</string>
+    <string name="sub_home">Liczba aplikacji, zegar, wyrównanie</string>
+    <string name="sub_appearance">Motyw, tapeta, czcionka, rozmiar</string>
+    <string name="sub_gestures">Gesty, blokada, klawiatura</string>
+    <string name="sub_hidden">Pokaż ukryte aplikacje</string>
 </resources><!-- Polish -->

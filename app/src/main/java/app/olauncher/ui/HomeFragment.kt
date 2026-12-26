@@ -31,7 +31,10 @@ import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.FragmentHomeBinding
+import androidx.core.graphics.ColorUtils
+import app.olauncher.data.WadaTheme
 import app.olauncher.helper.appUsagePermissionGranted
+import app.olauncher.helper.getColorFromAttr
 import app.olauncher.helper.dpToPx
 import app.olauncher.helper.expandNotificationDrawer
 import app.olauncher.helper.getUserHandleFromString
@@ -84,11 +87,47 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     override fun onResume() {
         super.onResume()
+        applyWadaTheme()
         populateDateTime()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) populateScreenTime()
         viewModel.isOlauncherDefault()
         if (prefs.showStatusBar) showStatusBar()
         else hideStatusBar()
+    }
+
+    // Keeps the user's actual Android wallpaper visible; tints Home ink with a soft Wada-matched shadow.
+    private fun applyWadaTheme() {
+        val b = _binding ?: return
+        val ctx = requireContext()
+        b.mainLayout.background = null
+        val hasWada = prefs.wadaThemeId.isNotEmpty()
+        if (hasWada) {
+            val t = WadaTheme.active(ctx)
+            val shadow = ColorUtils.setAlphaComponent(t.bg, 190)
+            val fgList = listOf(
+                b.clock, b.homeApp1, b.homeApp2, b.homeApp3, b.homeApp4,
+                b.homeApp5, b.homeApp6, b.homeApp7, b.homeApp8, b.setDefaultLauncher,
+            )
+            fgList.forEach { tv ->
+                tv.setTextColor(t.fg)
+                tv.setHintTextColor(ColorUtils.setAlphaComponent(t.fgMuted, 175))
+                tv.setShadowLayer(6f, 0f, 1.5f, shadow)
+            }
+            b.date.setTextColor(t.fgMuted)
+            b.date.setShadowLayer(5f, 0f, 1.5f, shadow)
+            b.tvScreenTime.setTextColor(t.fgMuted)
+            b.tvScreenTime.setShadowLayer(5f, 0f, 1.5f, shadow)
+        } else {
+            val fg = ctx.getColorFromAttr(R.attr.primaryColor)
+            val shadow = ctx.getColorFromAttr(R.attr.primaryTextShadowColor)
+            listOf(
+                b.clock, b.date, b.tvScreenTime, b.homeApp1, b.homeApp2, b.homeApp3,
+                b.homeApp4, b.homeApp5, b.homeApp6, b.homeApp7, b.homeApp8, b.setDefaultLauncher,
+            ).forEach { tv ->
+                tv.setTextColor(fg)
+                tv.setShadowLayer(4f, 0f, 2f, shadow)
+            }
+        }
     }
 
     override fun onClick(view: View) {

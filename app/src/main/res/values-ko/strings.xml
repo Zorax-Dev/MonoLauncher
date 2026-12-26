@@ -87,4 +87,12 @@
     <string name="keep_current">현재 배경 유지</string>
     <string name="theme_wallpaper_message">현재 배경화면을 유지할까요, 아니면 테마에 맞는 단색 배경으로 바꿀까요?</string>
     <string name="offline_privacy">앱 검색은 이 기기에서 이루어집니다. 런처에는 인터넷 접속 권한이 없습니다.</string>
+    <string name="search_apps">앱 검색</string>
+    <string name="settings_title">MonoLauncher 설정</string>
+    <string name="offline_private">오프라인 및 개인정보 보호</string>
+    <string name="advanced">고급</string>
+    <string name="sub_home">앱 수, 시계, 정렬, 사용 시간</string>
+    <string name="sub_appearance">테마, 배경화면, 글꼴, 크기</string>
+    <string name="sub_gestures">제스처, 잠금, 키보드</string>
+    <string name="sub_hidden">숨긴 앱 보기</string>
 </resources>

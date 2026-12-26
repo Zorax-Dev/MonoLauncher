@@ -88,4 +88,12 @@
     <string name="keep_current">Giữ hình hiện tại</string>
     <string name="theme_wallpaper_message">Giữ hình nền hiện tại hay dùng nền đơn sắc phù hợp với giao diện?</string>
     <string name="offline_privacy">Ứng dụng được tìm kiếm trên thiết bị này. Trình khởi chạy không có quyền truy cập Internet.</string>
+    <string name="search_apps">Tìm ứng dụng</string>
+    <string name="settings_title">Cài đặt MonoLauncher</string>
+    <string name="offline_private">Ngoại tuyến &amp; riêng tư</string>
+    <string name="advanced">Nâng cao</string>
+    <string name="sub_home">Số ứng dụng, đồng hồ, căn chỉnh</string>
+    <string name="sub_appearance">Giao diện, hình nền, phông chữ, cỡ chữ</string>
+    <string name="sub_gestures">Cử chỉ, khóa màn hình, bàn phím</string>
+    <string name="sub_hidden">Xem ứng dụng đã ẩn</string>
 </resources>

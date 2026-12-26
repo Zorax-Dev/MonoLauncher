@@ -89,4 +89,12 @@
     <string name="keep_current">Mantieni quello attuale</string>
     <string name="theme_wallpaper_message">Vuoi mantenere lo sfondo attuale o usare un colore uniforme abbinato al tema?</string>
     <string name="offline_privacy">La ricerca delle app avviene sul dispositivo. Il launcher non dispone del permesso di accesso a Internet.</string>
+    <string name="search_apps">Cerca app</string>
+    <string name="settings_title">Impostazioni MonoLauncher</string>
+    <string name="offline_private">Offline e privato</string>
+    <string name="advanced">Avanzate</string>
+    <string name="sub_home">Numero app, orologio, allineamento</string>
+    <string name="sub_appearance">Tema, sfondo, font, dimensione</string>
+    <string name="sub_gestures">Gesti, blocco, tastiera</string>
+    <string name="sub_hidden">Mostra app nascoste</string>
 </resources><!-- Italian -->

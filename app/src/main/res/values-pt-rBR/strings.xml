@@ -90,4 +90,12 @@
     <string name="keep_current">Manter o atual</string>
     <string name="theme_wallpaper_message">Manter o papel de parede atual ou usar uma cor sólida que combine com o tema?</string>
     <string name="offline_privacy">A busca por apps é feita neste dispositivo. O inicializador não tem permissão para acessar a internet.</string>
+    <string name="search_apps">Pesquisar apps</string>
+    <string name="settings_title">Configurações MonoLauncher</string>
+    <string name="offline_private">Offline e privado</string>
+    <string name="advanced">Avançado</string>
+    <string name="sub_home">Apps, relógio, alinhamento, tempo de tela</string>
+    <string name="sub_appearance">Tema, papel de parede, fonte, tamanho</string>
+    <string name="sub_gestures">Gestos, bloqueio, teclado</string>
+    <string name="sub_hidden">Ver ou restaurar apps ocultos</string>
 </resources><!-- Portuguese -->

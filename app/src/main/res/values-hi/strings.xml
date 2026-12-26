@@ -88,4 +88,12 @@
     <string name="keep_current">मौजूदा रखें</string>
     <string name="theme_wallpaper_message">मौजूदा वॉलपेपर रखें या थीम से मेल खाता सादा रंग चुनें?</string>
     <string name="offline_privacy">ऐप की खोज इसी डिवाइस पर होती है। लॉन्चर को इंटरनेट इस्तेमाल करने की अनुमति नहीं है।</string>
+    <string name="search_apps">ऐप खोजें</string>
+    <string name="settings_title">MonoLauncher सेटिंग्स</string>
+    <string name="offline_private">ऑफ़लाइन और निजी</string>
+    <string name="advanced">उन्नत</string>
+    <string name="sub_home">ऐप संख्या, घड़ी, संरेखण, स्क्रीन समय</string>
+    <string name="sub_appearance">थीम, वॉलपेपर, फ़ॉन्ट, आकार</string>
+    <string name="sub_gestures">स्वाइप, लॉक, कीबोर्ड</string>
+    <string name="sub_hidden">छिपे ऐप देखें या वापस लाएं</string>
 </resources>

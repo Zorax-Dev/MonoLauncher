@@ -89,4 +89,12 @@
     <string name="keep_current">الاحتفاظ بالحالية</string>
     <string name="theme_wallpaper_message">هل تريد الاحتفاظ بخلفيتك الحالية أم استخدام خلفية سادة تناسب المظهر؟</string>
     <string name="offline_privacy">يعمل البحث عن التطبيقات على هذا الجهاز. لا يملك المشغّل إذن الوصول إلى الإنترنت.</string>
+    <string name="search_apps">البحث عن التطبيقات</string>
+    <string name="settings_title">إعدادات MonoLauncher</string>
+    <string name="offline_private">دون اتصال وخاص</string>
+    <string name="advanced">متقدم</string>
+    <string name="sub_home">عدد التطبيقات والساعة والمحاذاة</string>
+    <string name="sub_appearance">المظهر والخلفية والخط والحجم</string>
+    <string name="sub_gestures">السحب والقفل ولوحة المفاتيح</string>
+    <string name="sub_hidden">عرض التطبيقات المخفية أو استعادتها</string>
 </resources>

@@ -89,4 +89,12 @@
     <string name="keep_current">Behåll nuvarande</string>
     <string name="theme_wallpaper_message">Vill du behålla din bakgrund eller välja en enfärgad bakgrund som passar temat?</string>
     <string name="offline_privacy">Appsökningen sker på den här enheten. Startskärmen har inte behörighet att använda internet.</string>
+    <string name="search_apps">Sök appar</string>
+    <string name="settings_title">MonoLauncher-inställningar</string>
+    <string name="offline_private">Offline och privat</string>
+    <string name="advanced">Avancerat</string>
+    <string name="sub_home">Antal appar, klocka, justering</string>
+    <string name="sub_appearance">Tema, bakgrund, typsnitt, storlek</string>
+    <string name="sub_gestures">Gester, lås, tangentbord</string>
+    <string name="sub_hidden">Visa dolda appar</string>
 </resources><!-- Swedish -->

@@ -90,4 +90,12 @@
     <string name="keep_current">Mantener el actual</string>
     <string name="theme_wallpaper_message">¿Quieres mantener el fondo actual o usar un color liso que combine con el tema?</string>
     <string name="offline_privacy">La búsqueda de aplicaciones se realiza en este dispositivo. El lanzador no tiene permiso de acceso a Internet.</string>
+    <string name="search_apps">Buscar aplicaciones</string>
+    <string name="settings_title">Ajustes de MonoLauncher</string>
+    <string name="offline_private">Sin conexión y privado</string>
+    <string name="advanced">Avanzado</string>
+    <string name="sub_home">Apps, reloj, alineación, tiempo de uso</string>
+    <string name="sub_appearance">Tema, fondo, fuente, tamaño</string>
+    <string name="sub_gestures">Gestos, bloqueo, teclado</string>
+    <string name="sub_hidden">Ver o mostrar apps ocultas</string>
 </resources><!-- Spanish -->

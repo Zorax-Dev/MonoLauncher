@@ -88,4 +88,12 @@
     <string name="keep_current">Säilytä nykyinen</string>
     <string name="theme_wallpaper_message">Säilytetäänkö nykyinen taustakuva vai vaihdetaanko teemaan sopivaan yksiväriseen taustaan?</string>
     <string name="offline_privacy">Sovellushaku toimii tällä laitteella. Käynnistysohjelmalla ei ole internetin käyttöoikeutta.</string>
+    <string name="search_apps">Hae sovelluksia</string>
+    <string name="settings_title">MonoLauncher-asetukset</string>
+    <string name="offline_private">Offline ja yksityinen</string>
+    <string name="advanced">Lisäasetukset</string>
+    <string name="sub_home">Sovellusmäärä, kello, tasaus</string>
+    <string name="sub_appearance">Teema, tausta, fontti, koko</string>
+    <string name="sub_gestures">Eleet, lukitus, näppäimistö</string>
+    <string name="sub_hidden">Näytä piilotetut sovellukset</string>
 </resources>

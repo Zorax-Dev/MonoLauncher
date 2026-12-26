@@ -88,4 +88,12 @@
     <string name="keep_current">ใช้ภาพเดิม</string>
     <string name="theme_wallpaper_message">ใช้วอลเปเปอร์เดิมหรือเปลี่ยนเป็นพื้นสีเดียวที่เข้ากับธีม?</string>
     <string name="offline_privacy">การค้นหาแอปทำงานบนอุปกรณ์นี้ ตัวเรียกใช้แอปไม่มีสิทธิ์เข้าถึงอินเทอร์เน็ต</string>
+    <string name="search_apps">ค้นหาแอป</string>
+    <string name="settings_title">ตั้งค่า MonoLauncher</string>
+    <string name="offline_private">ออฟไลน์และเป็นส่วนตัว</string>
+    <string name="advanced">ขั้นสูง</string>
+    <string name="sub_home">จำนวนแอป นาฬิกา การจัดวาง</string>
+    <string name="sub_appearance">ธีม วอลเปเปอร์ ฟอนต์ ขนาด</string>
+    <string name="sub_gestures">ท่าทาง ล็อก แป้นพิมพ์</string>
+    <string name="sub_hidden">ดูแอปที่ซ่อนอยู่</string>
 </resources>

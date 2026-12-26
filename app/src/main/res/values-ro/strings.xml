@@ -88,4 +88,12 @@
     <string name="keep_current">Păstrează fundalul actual</string>
     <string name="theme_wallpaper_message">Păstrezi fundalul actual sau alegi un fundal într-o singură culoare, potrivit temei?</string>
     <string name="offline_privacy">Aplicațiile sunt căutate pe acest dispozitiv. Lansatorul nu are permisiunea de a accesa internetul.</string>
+    <string name="search_apps">Caută aplicații</string>
+    <string name="settings_title">Setări MonoLauncher</string>
+    <string name="offline_private">Offline și privat</string>
+    <string name="advanced">Avansat</string>
+    <string name="sub_home">Număr aplicații, ceas, aliniere</string>
+    <string name="sub_appearance">Temă, fundal, font, dimensiune</string>
+    <string name="sub_gestures">Gesturi, blocare, tastatură</string>
+    <string name="sub_hidden">Vezi aplicațiile ascunse</string>
 </resources>

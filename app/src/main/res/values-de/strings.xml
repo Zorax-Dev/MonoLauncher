@@ -90,4 +90,12 @@
     <string name="keep_current">Aktuelles behalten</string>
     <string name="theme_wallpaper_message">Aktuelles Hintergrundbild behalten oder einen einfarbigen Hintergrund passend zum Design verwenden?</string>
     <string name="offline_privacy">Die App-Suche läuft auf diesem Gerät. Der Launcher hat keine Internetberechtigung.</string>
+    <string name="search_apps">Apps suchen</string>
+    <string name="settings_title">MonoLauncher-Einstellungen</string>
+    <string name="offline_private">Offline &amp; privat</string>
+    <string name="advanced">Erweitert</string>
+    <string name="sub_home">App-Anzahl, Uhr, Ausrichtung, Bildschirmzeit</string>
+    <string name="sub_appearance">Design, Hintergrund, Schrift, Größe</string>
+    <string name="sub_gestures">Wischgesten, Sperren, Tastatur</string>
+    <string name="sub_hidden">Versteckte Apps anzeigen</string>
 </resources>

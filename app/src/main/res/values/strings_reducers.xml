@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="usage_title">Usage</string>
+    <string name="sub_usage">Screen time, reels, blocks, focus</string>
+    <string name="reducers_title">Reducers</string>
+    <string name="sub_reducers">App, reel &amp; site blockers, focus, grayscale</string>
+
+    <string name="reducers_access_header">Access keys</string>
+    <string name="reducers_blockers_header">Blockers</string>
+    <string name="reducers_stimulants_header">Anti-stimulants</string>
+    <string name="reducers_awareness_header">Self-awareness</string>
+
+    <string name="key_accessibility">Accessibility</string>
+    <string name="key_usage">Usage access</string>
+    <string name="key_overlay">Overlay</string>
+    <string name="key_notifications">Notifications</string>
+    <string name="key_dnd">Do Not Disturb</string>
+    <string name="key_notif_listener">Notification access</string>
+
+    <string name="perm_accessibility_title">Enable Accessibility</string>
+    <string name="perm_accessibility_msg">Needed on this device for double tap to lock and distraction reducers (app/reel/site blocking, grayscale, focus mode, and break reminders). Nothing leaves your phone.</string>
+    <string name="perm_usage_title">Enable Usage Access</string>
+    <string name="perm_usage_msg">Needed to calculate your local screen time, 7-day chart, and daily app limits. All stats stay strictly on this device.</string>
+    <string name="perm_overlay_title">Enable Display Over Other Apps</string>
+    <string name="perm_overlay_msg">Needed to show floating mindful message pills and the live reel counter above selected apps. Everything runs locally.</string>
+    <string name="perm_notifications_title">Enable Notifications</string>
+    <string name="perm_notifications_msg">Needed for Focus timer updates, mindful autopilot nudges, and scheduled notification digest alerts.</string>
+    <string name="perm_dnd_title">Enable Do Not Disturb Access</string>
+    <string name="perm_dnd_msg">Needed so Auto DND and Focus Mode can silence interruptions during your chosen schedules. MonoLauncher only turns DND off if it turned it on.</string>
+    <string name="perm_notif_listener_title">Enable Notification Access</string>
+    <string name="perm_notif_listener_msg">Needed for Scheduled Notifications to snooze non-urgent alerts until your next digest time. Notification contents are never read or saved.</string>
+    <string name="perm_grant_action">Grant access</string>
+
+    <string name="reducer_app_blocker">App Blocker</string>
+    <string name="reducer_reel_blocker">Reels &amp; Shorts Blocker</string>
+    <string name="reducer_keyword_blocker">Website &amp; Keyword Blocker</string>
+    <string name="reducer_focus_mode">Focus Mode &amp; Pomodoro</string>
+    <string name="reducer_grayscale">Grayscale Filter</string>
+    <string name="reducer_mindful_msg">Mindful Messages</string>
+    <string name="reducer_auto_dnd">Auto DND</string>
+    <string name="reducer_scheduled_notifs">Scheduled Notifications</string>
+    <string name="reducer_nudges">Nudges</string>
+    <string name="reducer_sip_stretch">Sip &amp; Stretch</string>
+    <string name="reducer_urge_surf">Urge Surfing</string>
+
+    <string name="focus_mode_active">Focus mode active</string>
+    <string name="focus_break_active">Pomodoro break</string>
+    <string name="nudge_notif_title">Mindful check-in</string>
+    <string name="digest_ready_title">Notification digest ready</string>
+
+    <string name="guard_paused_label">Distraction paused</string>
+    <string name="guard_focus_title">Focus mode is active</string>
+    <string name="guard_focus_sub">Stay with what matters until your timer ends.</string>
+    <string name="guard_app_blocked">This app is paused by your App Blocker.</string>
+    <string name="guard_limit_reached">Daily limit of %1$dm reached.</string>
+    <string name="guard_site_title">Website blocked</string>
+    <string name="guard_reel_title">Short videos paused</string>
+    <string name="guard_reel_blocked_sub">Reels and Shorts are blocked right now.</string>
+    <string name="guard_reel_limit_sub">Daily limit reached (%1$d short videos).</string>
+    <string name="guard_go_home">Go home</string>
+    <string name="guard_unlock_for">Unlock for %1$dm</string>
+    <string name="guard_unlock_cap_reached">Unlock limit reached (%1$d/hr).</string>
+    <string name="guard_wait_seconds">Take a breath… %1$ds</string>
+    <string name="guard_ready">Ready to continue intentionally.</string>
+    <string name="guard_continue">Continue</string>
+    <string name="guard_type_prompt">Type this exactly:\n%1$s</string>
+    <string name="guard_type_hint">Type the sentence…</string>
+    <string name="guard_type_mismatch">Sentence does not match yet.</string>
+    <string name="guard_intent_prompt">Why are you opening this right now?</string>
+    <string name="guard_intent_hint">Write a brief honest reason…</string>
+    <string name="guard_intent_short">Write at least a few words.</string>
+    <string name="guard_math_hint">Answer</string>
+    <string name="guard_check_answer">Check answer</string>
+    <string name="guard_math_wrong">Not quite — try again.</string>
+
+    <string name="break_title">Sip &amp; Stretch</string>
+    <string name="break_body">Look away from the screen, drink water, and stretch your shoulders.</string>
+    <string name="urge_step_label">Step %1$d of %2$d</string>
+    <string name="urge_rate_before_title">How strong is the urge?</string>
+    <string name="urge_rate_before_body">0 is calm. 10 is intense.</string>
+    <string name="urge_continue_in">Continue in %1$ds</string>
+    <string name="urge_breathe_title">Ride the wave</string>
+    <string name="urge_breathe_cue">Inhale slowly…</string>
+    <string name="urge_finish_early">Rate now</string>
+    <string name="urge_rate_after_title">How strong is it now?</string>
+    <string name="urge_done_label">Craving check</string>
+
+    <string name="usage_grant_title">Turn on Usage Access</string>
+    <string name="usage_grant_body">Grant local Usage Access to see your 7-day screen time chart and per-app breakdown. Nothing leaves your device.</string>
+    <string name="usage_stat_blocks">Blocks</string>
+    <string name="usage_stat_reels">Reels</string>
+    <string name="usage_stat_focus">Focus</string>
+    <string name="usage_stat_drop">Urge drop</string>
+    <string name="usage_apps_header">App breakdown</string>
+    <string name="usage_logs_header">Activity log</string>
+    <string name="usage_clear_logs">Clear</string>
+    <string name="usage_no_data">No app usage recorded for this day.</string>
+    <string name="usage_no_logs">No blocks or mindful intents logged yet.</string>
+</resources>
+

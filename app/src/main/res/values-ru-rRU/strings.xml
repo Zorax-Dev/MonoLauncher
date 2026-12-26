@@ -90,4 +90,12 @@
     <string name="keep_current">Оставить текущие</string>
     <string name="theme_wallpaper_message">Оставить текущие обои или выбрать однотонный фон в цвет темы?</string>
     <string name="offline_privacy">Поиск приложений выполняется на этом устройстве. У лаунчера нет разрешения на доступ в интернет.</string>
+    <string name="search_apps">Поиск приложений</string>
+    <string name="settings_title">Настройки MonoLauncher</string>
+    <string name="offline_private">Офлайн и приватно</string>
+    <string name="advanced">Дополнительно</string>
+    <string name="sub_home">Число приложений, часы, выравнивание</string>
+    <string name="sub_appearance">Тема, обои, шрифт, размер</string>
+    <string name="sub_gestures">Жесты, блокировка, клавиатура</string>
+    <string name="sub_hidden">Показать скрытые приложения</string>
 </resources><!-- Russian -->

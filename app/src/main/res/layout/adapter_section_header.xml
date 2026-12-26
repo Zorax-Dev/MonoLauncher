@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="24dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:id="@+id/sectionTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif"
+        android:includeFontPadding="false"
+        android:letterSpacing="0.01"
+        android:maxLines="1"
+        android:textColor="?attr/sectionHeaderColor"
+        android:textSize="@dimen/drawer_section_header_size"
+        android:textStyle="bold"
+        tools:text="A" />
+
+    <View
+        android:id="@+id/sectionTick"
+        android:layout_width="24dp"
+        android:layout_height="2dp"
+        android:layout_marginTop="6dp"
+        android:alpha="0.85"
+        android:background="@drawable/bg_section_tick" />
+
+</LinearLayout>

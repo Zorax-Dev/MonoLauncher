@@ -41,6 +41,7 @@
         <item name="primaryShadeColor">@color/blackInverseTrans10</item>
         <item name="primaryShadeDarkColor">@color/blackInverseTrans25</item>
         <item name="dialogShadeColor">@color/blackInverseTrans50</item>
+        <item name="sectionHeaderColor">@color/sectionHeaderLight</item>
 
         <item name="mainFontFamily">sans-serif-light</item>
 
@@ -59,13 +60,13 @@
 
     <style name="AppSearchText" parent="Widget.AppCompat.SearchView">
         <item name="android:maxLength">200</item>
-        <item name="android:textSize">@dimen/text_large</item>
+        <item name="android:textSize">18sp</item>
         <item name="android:textColor">?attr/primaryColor</item>
         <item name="android:editTextColor">?attr/primaryColor</item>
-        <item name="android:textColorHint">?attr/primaryColor</item>
-        <item name="android:fontFamily">?attr/mainFontFamily</item>
+        <item name="android:textColorHint">?attr/primaryColorTrans50</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:inputType">textCapSentences|textNoSuggestions</item>
-        <item name="android:cursorVisible">false</item>
+        <item name="android:cursorVisible">true</item>
     </style>
 
     <style name="TextDefault" parent="@android:style/TextAppearance.Large">
