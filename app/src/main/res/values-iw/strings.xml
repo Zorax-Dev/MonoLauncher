@@ -95,4 +95,6 @@
     <string name="sub_appearance">ערכת נושא, טפט, גופן, גודל</string>
     <string name="sub_gestures">מחוות, נעילה, מקלדת</string>
     <string name="sub_hidden">הצגת אפליקציות מוסתרות</string>
+    <string name="settings_wellbeing">רווחה דיגיטלית</string>
+    <string name="settings_launcher">משגר</string>
 </resources>

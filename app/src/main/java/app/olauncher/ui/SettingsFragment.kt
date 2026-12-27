@@ -32,7 +32,9 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.widget.ImageViewCompat
+import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -86,6 +88,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     private val enterCurve = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
     private val exitCurve = PathInterpolator(0.3f, 0f, 1f, 1f)
     private val detailStack = ArrayDeque<Pair<String, (LinearLayout) -> Unit>>()
+    private var navTransitionToken = 0
+    private var detailSwapToken = 0
 
     private val exportCsvLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -169,7 +173,13 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         when (currentPage) {
             pageScrolls[binding.pageReducers] -> reducersUi?.renderHubIfNeeded()
             pageScrolls[binding.pageUsage] -> usageUi?.onShown()
-            pageScrolls[binding.pageDetail] -> detailStack.lastOrNull()?.second?.invoke(binding.detailContent)
+            pageScrolls[binding.pageDetail] -> {
+                detailSwapToken++
+                binding.detailContent.animate().cancel()
+                binding.detailContent.alpha = 1f
+                binding.detailContent.translationX = 0f
+                detailStack.lastOrNull()?.second?.invoke(binding.detailContent)
+            }
         }
     }
 
@@ -301,6 +311,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
 
     private fun swapDetailContent(title: String, render: (LinearLayout) -> Unit, forward: Boolean) {
         val content = binding.detailContent
+        val token = ++detailSwapToken
         content.animate().cancel()
         if (!animateMotion || currentPage !== pageScrolls[binding.pageDetail]) {
             updateDetailHeader(title)
@@ -320,7 +331,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             .setInterpolator(exitCurve)
             .withLayer()
             .withEndAction {
-                if (_binding == null) return@withEndAction
+                if (_binding == null || detailSwapToken != token) return@withEndAction
                 updateDetailHeader(title)
                 render(content)
                 pageScrolls[binding.pageDetail]?.scrollTo(0, 0)
@@ -342,6 +353,10 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         if (currentPage === detailScroll) {
             swapDetailContent(title, render, forward = true)
         } else {
+            detailSwapToken++
+            binding.detailContent.animate().cancel()
+            binding.detailContent.alpha = 1f
+            binding.detailContent.translationX = 0f
             updateDetailHeader(title)
             render(binding.detailContent)
             detailScroll?.scrollTo(0, 0)
@@ -356,6 +371,10 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             if (prev != null) {
                 swapDetailContent(prev.first, prev.second, forward = false)
             } else {
+                detailSwapToken++
+                binding.detailContent.animate().cancel()
+                binding.detailContent.alpha = 1f
+                binding.detailContent.translationX = 0f
                 reducersUi?.renderHubIfNeeded()
                 showPage(binding.pageReducers, forward = false)
             }
@@ -373,11 +392,12 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 
-    // Opaque GPU-layered push/pop slide: zero ghost text overlap and steady 60/120fps.
+    // Opaque GPU-layered push/pop slide: waits one pre-draw pass when newly shown so heavy pages never hitch frame 0.
     private fun showPage(targetPage: View, forward: Boolean = true) {
         val target = pageScrolls[targetPage] ?: return
         val outgoing = currentPage ?: pageScrolls[binding.pageHub] ?: return
         if (outgoing === target) return
+        val token = ++navTransitionToken
         currentPage = target
         subPageBackCallback?.isEnabled = targetPage !== binding.pageHub
 
@@ -413,34 +433,68 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         val w = (binding.pageHost.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
         val parallax = -0.24f * w
 
+        val startSlide = {
+            if (_binding != null && navTransitionToken == token) {
+                if (forward) {
+                    val remaining = (target.translationX / w).coerceIn(0.2f, 1f)
+                    val dur = (260L * remaining).toLong().coerceIn(110L, 260L)
+                    outgoing.animate()
+                        .translationX(parallax)
+                        .alpha(0.58f)
+                        .setDuration(dur)
+                        .setInterpolator(enterCurve)
+                        .withLayer()
+                        .withEndAction {
+                            if (_binding != null && currentPage !== outgoing) {
+                                outgoing.visibility = View.GONE
+                                outgoing.translationX = 0f
+                                outgoing.alpha = 1f
+                                outgoing.isEnabled = true
+                            }
+                        }
+                        .start()
+
+                    target.animate()
+                        .translationX(0f)
+                        .setDuration(dur)
+                        .setInterpolator(enterCurve)
+                        .withLayer()
+                        .start()
+                } else {
+                    val remaining = (1f - (outgoing.translationX / w)).coerceIn(0.2f, 1f)
+                    val outDur = (220L * remaining).toLong().coerceIn(100L, 220L)
+                    val inDur = (240L * remaining).toLong().coerceIn(110L, 240L)
+                    outgoing.animate()
+                        .translationX(w)
+                        .setDuration(outDur)
+                        .setInterpolator(exitCurve)
+                        .withLayer()
+                        .withEndAction {
+                            if (_binding != null && currentPage !== outgoing) {
+                                outgoing.visibility = View.GONE
+                                outgoing.translationX = 0f
+                                outgoing.alpha = 1f
+                                outgoing.isEnabled = true
+                            }
+                        }
+                        .start()
+
+                    target.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(inDur)
+                        .setInterpolator(enterCurve)
+                        .withLayer()
+                        .start()
+                }
+            }
+        }
+
         if (forward) {
             if (targetWasHidden) target.translationX = w
             target.alpha = 1f
             target.visibility = View.VISIBLE
             target.bringToFront()
-
-            outgoing.animate()
-                .translationX(parallax)
-                .alpha(0.58f)
-                .setDuration(260L)
-                .setInterpolator(enterCurve)
-                .withLayer()
-                .withEndAction {
-                    if (_binding != null && currentPage !== outgoing) {
-                        outgoing.visibility = View.GONE
-                        outgoing.translationX = 0f
-                        outgoing.alpha = 1f
-                        outgoing.isEnabled = true
-                    }
-                }
-                .start()
-
-            target.animate()
-                .translationX(0f)
-                .setDuration(260L)
-                .setInterpolator(enterCurve)
-                .withLayer()
-                .start()
         } else {
             if (targetWasHidden) {
                 target.translationX = parallax
@@ -449,38 +503,12 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             }
             outgoing.alpha = 1f
             outgoing.bringToFront()
-
-            outgoing.animate()
-                .translationX(w)
-                .setDuration(220L)
-                .setInterpolator(exitCurve)
-                .withLayer()
-                .withEndAction {
-                    if (_binding != null && currentPage !== outgoing) {
-                        outgoing.visibility = View.GONE
-                        outgoing.translationX = 0f
-                        outgoing.alpha = 1f
-                        outgoing.isEnabled = true
-                    }
-                }
-                .start()
-
-            target.animate()
-                .translationX(0f)
-                .alpha(1f)
-                .setDuration(240L)
-                .setInterpolator(enterCurve)
-                .withLayer()
-                .start()
         }
+
+        if (targetWasHidden) target.doOnPreDraw { startSlide() } else startSlide()
     }
 
     private fun initClickListeners() {
-        listOf(
-            binding.catUsage, binding.catReducers, binding.catHome,
-            binding.catAppearance, binding.catGestures, binding.catHidden,
-            binding.catAdvanced,
-        ).forEach { MonoUi.applyPressScale(requireContext(), it) }
         binding.catUsage.setOnClickListener(this)
         binding.catReducers.setOnClickListener(this)
         binding.catHome.setOnClickListener(this)
@@ -694,7 +722,6 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     private fun applyWadaTheme() {
         val ctx = requireContext()
         val t = WadaTheme.active(ctx)
-        val defaultMuted = ctx.getColorFromAttr(R.attr.sectionHeaderColor)
         binding.mainActivityLayout.setBackgroundColor(t.bg)
         pageScrolls.values.forEach { it.setBackgroundColor(t.bg) }
         binding.detailHeaderTitle.setTextColor(t.fg)
@@ -707,78 +734,39 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
                 androidx.core.graphics.ColorUtils.setAlphaComponent(t.fgMuted, 130),
             )
         }
-        val staticPages = listOf(
+        listOf(
             binding.pageHub, binding.pageHome, binding.pageAppearance,
             binding.pageGestures, binding.pageAdvanced,
-        )
-        staticPages.forEach { tintStaticTree(it, t, defaultMuted) }
+        ).forEach { tintSettingsHub(it, t) }
         // Keep Reducers and Usage header titles matched to the active Wada palette.
         (binding.pageReducers.getChildAt(0) as? TextView)?.setTextColor(t.fg)
         populateAppThemeText()
     }
 
-    private fun tintStaticTree(view: View, t: PaletteTheme, defaultMuted: Int) {
-        val d = resources.displayMetrics.density
+    private fun tintSettingsHub(view: View, t: PaletteTheme) {
+        val ink = if (view.tag == "muted") t.fgMuted else t.fg
         when (view) {
-            is FrameLayout -> {
-                if ((view.background != null && view.layoutParams.width in 1..(60 * d).toInt())
-                    || view.tag == "badge_strong" || view.tag == "badge_subtle"
-                ) {
-                    val strong = view.tag == "badge_strong" ||
-                        (view.tag == null && (view.parent as? View)?.let { it.id == R.id.catUsage || it.id == R.id.catReducers } == true)
-                    view.tag = if (strong) "badge_strong" else "badge_subtle"
-                    view.background = GradientDrawable().apply {
-                        cornerRadius = 13f * d
-                        setColor(if (strong) t.badgeStrong else t.badgeSubtle)
-                    }
-                    val iconTint = if (strong) t.badgeStrongIcon else t.badgeSubtleIcon
-                    for (i in 0 until view.childCount) {
-                        (view.getChildAt(i) as? ImageView)?.let {
-                            ImageViewCompat.setImageTintList(it, ColorStateList.valueOf(iconTint))
-                        }
-                    }
-                    return
-                }
-            }
-            is LinearLayout -> {
-                if (view.background != null && (view.tag == "card" || view.tag == null)) {
-                    view.tag = "card"
-                    view.background = GradientDrawable().apply {
-                        cornerRadius = 18f * d
-                        setColor(t.card)
-                        setStroke(1, t.border)
-                    }
-                }
-            }
             is TextView -> {
-                if (view.tag == "card" || (view.background != null && view.tag == null && (view.id == R.id.wallpaper || view.id == R.id.aboutOlauncher || view.id == R.id.privacy))) {
-                    view.tag = "card"
-                    view.background = GradientDrawable().apply {
-                        cornerRadius = 18f * d
-                        setColor(t.card)
-                        setStroke(1, t.border)
-                    }
+                view.setTextColor(ink)
+                if (view.compoundDrawablesRelative[2] != null) {
+                    TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(t.fgMuted))
                 }
-                val isMuted = when (view.getTag(R.id.tag_text_role)) {
-                    "muted" -> true
-                    "fg" -> false
-                    else -> {
-                        val guessed = view.currentTextColor == defaultMuted
-                        view.setTag(R.id.tag_text_role, if (guessed) "muted" else "fg")
-                        guessed
-                    }
-                }
-                view.setTextColor(if (isMuted) t.fgMuted else t.fg)
             }
-            is ImageView -> {
-                val isHeroLogo = view.layoutParams.width >= (48 * d).toInt()
-                ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(if (isHeroLogo) t.fg else t.fgMuted))
+            is ImageView -> ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(ink))
+            is LinearLayout -> if (view.tag == "group") {
+                view.background = GradientDrawable().apply {
+                    cornerRadius = 18f * resources.displayMetrics.density
+                    setColor(t.card)
+                }
+                view.clipToOutline = true
+                view.dividerDrawable = GradientDrawable().apply {
+                    setSize(1, 1)
+                    setColor(t.border)
+                }
             }
         }
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                tintStaticTree(view.getChildAt(i), t, defaultMuted)
-            }
+            for (i in 0 until view.childCount) tintSettingsHub(view.getChildAt(i), t)
         }
     }
 
@@ -1112,6 +1100,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         dialog?.dismiss()
         dialog = null
         applyTextSizeScale()
+        navTransitionToken++
+        detailSwapToken++
         pageScrolls.values.forEach { it.animate().cancel() }
         pageScrolls.clear()
         binding.detailContent.animate().cancel()

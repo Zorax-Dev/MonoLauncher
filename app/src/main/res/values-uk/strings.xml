@@ -98,4 +98,6 @@
     <string name="sub_appearance">Тема, шпалери, шрифт, розмір</string>
     <string name="sub_gestures">Жести, блокування, клавіатура</string>
     <string name="sub_hidden">Показати приховані застосунки</string>
+    <string name="settings_wellbeing">Цифровий добробут</string>
+    <string name="settings_launcher">Лаунчер</string>
 </resources><!-- Ukrainian -->

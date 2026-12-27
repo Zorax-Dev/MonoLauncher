@@ -568,7 +568,8 @@ class ReducerGuardActivity : AppCompatActivity() {
     // Card view helpers
 
     private fun animateSwap(build: () -> Unit) {
-        if (!animateMotion) {
+        if (!animateMotion || cardView.childCount == 0) {
+            cardView.animate().cancel()
             cardView.removeAllViews()
             build()
             return

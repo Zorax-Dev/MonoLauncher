@@ -7,10 +7,12 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
@@ -19,7 +21,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -33,7 +37,9 @@ import app.olauncher.R
 import app.olauncher.data.WadaTheme
 import app.olauncher.helper.isEinkDisplay
 import app.olauncher.helper.isSystemAnimationsDisabled
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import java.util.Locale
 
 /**
  * Shared aesthetic monochrome UI kit for MonoLauncher Settings, Usage, and Reducers.
@@ -250,15 +256,91 @@ object MonoUi {
         }.show()
     }
 
+    /** Pure filter matching app label or package name (case-insensitive, trimmed). */
+    fun matchesAppQuery(pkg: String, label: String, query: String): Boolean {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) return true
+        return label.lowercase(Locale.ROOT).contains(q) || pkg.lowercase(Locale.ROOT).contains(q)
+    }
+
     fun showAppPickerSheet(context: Context, title: String, apps: List<Pair<String, String>>, selected: Set<String>, onSave: (Set<String>) -> Unit) {
         val chosen = selected.toMutableSet()
+        val ordered = apps.sortedBy { if (it.first in chosen) 0 else 1 }
         createSheet(context, title) { root, sheet ->
+            val clearBtn = ImageView(context).apply {
+                setImageResource(R.drawable.ic_close)
+                ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted(context)))
+                layoutParams = LinearLayout.LayoutParams(dp(context, 40), dp(context, 40))
+                setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+                contentDescription = "Clear search"
+                visibility = View.GONE
+            }
+            val searchInput = EditText(context).apply {
+                hint = "Search apps"
+                setTextColor(fg(context))
+                setHintTextColor(fgMuted(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                background = null
+                isSingleLine = true
+                maxLines = 1
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                imeOptions = EditorInfo.IME_ACTION_SEARCH
+                layoutParams = LinearLayout.LayoutParams(0, dp(context, 48), 1f)
+            }
+            val searchRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(context, 48)
+                setPadding(dp(context, 14), 0, dp(context, 6), 0)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 24).toFloat()
+                    setColor(cardBg(context))
+                    setStroke(dp(context, 1).coerceAtLeast(1), border(context))
+                }
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    leftMargin = dp(context, 20)
+                    rightMargin = dp(context, 20)
+                    bottomMargin = dp(context, 10)
+                }
+                addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_search)
+                    ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted(context)))
+                    layoutParams = LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)).apply {
+                        marginEnd = dp(context, 10)
+                    }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+                addView(searchInput)
+                addView(clearBtn)
+            }
+            root.addView(searchRow)
+
             val list = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(context, 16), 0, dp(context, 16), dp(context, 8))
             }
-            apps.forEach { (pkg, label) ->
-                list.addView(CheckBox(context).apply {
+            val emptyTv = TextView(context).apply {
+                text = "No apps match"
+                setTextColor(fgMuted(context))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(context, 28), 0, dp(context, 28))
+                visibility = View.GONE
+            }
+            val actions = sheetActions(context, "Cancel", "Save (${chosen.size})",
+                onCancel = { sheet.dismiss() },
+                onConfirm = {
+                    onSave(chosen.toSet())
+                    sheet.dismiss()
+                }
+            )
+            val saveBtn = actions.getChildAt(actions.childCount - 1) as TextView
+            val rows = ArrayList<Triple<String, String, CheckBox>>(ordered.size)
+            val selectableAttr = TypedValue().also {
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+            }
+            ordered.forEach { (pkg, label) ->
+                val cb = CheckBox(context).apply {
                     text = label
                     isChecked = pkg in chosen
                     setTextColor(fg(context))
@@ -267,24 +349,49 @@ object MonoUi {
                         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                         intArrayOf(fg(context), fgMuted(context))
                     )
+                    setBackgroundResource(selectableAttr.resourceId)
+                    setPadding(dp(context, 8), 0, dp(context, 8), 0)
                     minHeight = dp(context, 48)
+                    layoutParams = LinearLayout.LayoutParams(-1, -2)
                     setOnCheckedChangeListener { _, checked ->
                         if (checked) chosen.add(pkg) else chosen.remove(pkg)
+                        saveBtn.text = "Save (${chosen.size})"
                     }
-                })
+                }
+                rows.add(Triple(pkg, label, cb))
+                list.addView(cb)
             }
+            list.addView(emptyTv)
+
+            val applyFilter: (String) -> Unit = { query ->
+                clearBtn.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+                var shown = 0
+                for ((pkg, label, cb) in rows) {
+                    val match = matchesAppQuery(pkg, label, query)
+                    cb.visibility = if (match) View.VISIBLE else View.GONE
+                    if (match) shown++
+                }
+                emptyTv.visibility = if (shown == 0) View.VISIBLE else View.GONE
+            }
+            searchInput.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) = applyFilter(s?.toString().orEmpty())
+            })
+            clearBtn.setOnClickListener { searchInput.setText("") }
+
             val scroll = ScrollView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(-1, dp(context, 380))
+                overScrollMode = View.OVER_SCROLL_NEVER
+                layoutParams = LinearLayout.LayoutParams(-1, dp(context, 340))
                 addView(list)
             }
             root.addView(scroll)
-            root.addView(sheetActions(context, "Cancel", "Save (${chosen.size})",
-                onCancel = { sheet.dismiss() },
-                onConfirm = {
-                    onSave(chosen.toSet())
-                    sheet.dismiss()
-                }
-            ))
+            root.addView(actions)
+
+            @Suppress("DEPRECATION")
+            sheet.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            sheet.behavior.skipCollapsed = true
+            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         }.show()
     }
 

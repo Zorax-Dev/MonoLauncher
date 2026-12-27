@@ -98,4 +98,6 @@
     <string name="sub_appearance">Tema, fondo, fuente, tamaño</string>
     <string name="sub_gestures">Gestos, bloqueo, teclado</string>
     <string name="sub_hidden">Ver o mostrar apps ocultas</string>
+    <string name="settings_wellbeing">Bienestar</string>
+    <string name="settings_launcher">Lanzador</string>
 </resources><!-- Spanish -->

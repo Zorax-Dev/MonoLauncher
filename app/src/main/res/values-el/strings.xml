@@ -96,4 +96,6 @@
     <string name="sub_appearance">Θέμα, ταπετσαρία, γραμματοσειρά, μέγεθος</string>
     <string name="sub_gestures">Χειρονομίες, κλείδωμα, πληκτρολόγιο</string>
     <string name="sub_hidden">Προβολή κρυφών εφαρμογών</string>
+    <string name="settings_wellbeing">Ευεξία</string>
+    <string name="settings_launcher">Εκκινητής</string>
 </resources>

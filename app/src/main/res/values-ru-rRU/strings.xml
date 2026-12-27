@@ -98,4 +98,6 @@
     <string name="sub_appearance">Тема, обои, шрифт, размер</string>
     <string name="sub_gestures">Жесты, блокировка, клавиатура</string>
     <string name="sub_hidden">Показать скрытые приложения</string>
+    <string name="settings_wellbeing">Цифровое благополучие</string>
+    <string name="settings_launcher">Лаунчер</string>
 </resources><!-- Russian -->

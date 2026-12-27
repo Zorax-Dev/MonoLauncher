@@ -1,1 +1,1 @@
-Offline minimalist launcher with local app search and configurable gestures.
+Offline minimal launcher with Curbox focus tools and 19 Wada themes.

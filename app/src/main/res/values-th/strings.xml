@@ -96,4 +96,6 @@
     <string name="sub_appearance">ธีม วอลเปเปอร์ ฟอนต์ ขนาด</string>
     <string name="sub_gestures">ท่าทาง ล็อก แป้นพิมพ์</string>
     <string name="sub_hidden">ดูแอปที่ซ่อนอยู่</string>
+    <string name="settings_wellbeing">สุขภาวะดิจิทัล</string>
+    <string name="settings_launcher">ตัวเปิดแอป</string>
 </resources>

@@ -97,4 +97,6 @@
     <string name="sub_appearance">المظهر والخلفية والخط والحجم</string>
     <string name="sub_gestures">السحب والقفل ولوحة المفاتيح</string>
     <string name="sub_hidden">عرض التطبيقات المخفية أو استعادتها</string>
+    <string name="settings_wellbeing">الرفاهية الرقمية</string>
+    <string name="settings_launcher">المشغّل</string>
 </resources>

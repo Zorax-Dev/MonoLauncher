@@ -96,4 +96,6 @@
     <string name="sub_appearance">Tema, baggrund, skrifttype, størrelse</string>
     <string name="sub_gestures">Swipe, lås, tastatur</string>
     <string name="sub_hidden">Vis eller gendan skjulte apps</string>
+    <string name="settings_wellbeing">Trivsel</string>
+    <string name="settings_launcher">Startprogram</string>
 </resources>

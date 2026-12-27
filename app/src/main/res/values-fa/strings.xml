@@ -97,4 +97,6 @@
     <string name="sub_appearance">تم، تصویر زمینه، فونت، اندازه</string>
     <string name="sub_gestures">حرکات، قفل، صفحه‌کلید</string>
     <string name="sub_hidden">نمایش برنامه‌های پنهان</string>
+    <string name="settings_wellbeing">سلامت دیجیتال</string>
+    <string name="settings_launcher">راه‌انداز</string>
 </resources>

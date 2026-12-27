@@ -169,6 +169,42 @@ object ReducerEngine {
     private var sipCountingSince = 0L
     private var sipRestingSince = 0L
 
+    private val HARD_MESSAGES = listOf(
+        "Already gave up? Is that all you can do?",
+        "I thought you were different.",
+        "Getting distracted again? Imagine yourself begging and being homeless, don't give up baka!",
+        "Opening again? Wanna be useless in the future?",
+        "Hope you have a better goal before opening this.",
+        "Don't forget why she left you! Put the phone aside and lock in.",
+        "Look at you. Folding to an app built to keep you broke and average.",
+        "Everyone passing you right now isn't opening this app. Wake up.",
+        "Another excuse? Keep lying to yourself — the clock doesn't care.",
+        "You swore you'd lock in this week. Was that all just talk?",
+        "Five years from now you'll hate the guy who tapped this icon.",
+        "Zero discipline, maximum excuses. Close it and prove me wrong.",
+        "You're choosing mediocrity over your own future right now, baka.",
+        "Imagine explaining to your future self why you threw today away for THIS.",
+        "Still running from the hard work? Nobody respects a quitter.",
+        "Stop crying about being behind when you're willingly wasting your own hours.",
+        "Lock in right now, or stay someone people overlook. Your call.",
+        "That goal isn't going to hit itself while you rot on a screen.",
+        "Weak urge won again? Stand up and take your spine back.",
+        "Your competition is grinding while you beg your phone for one more hit.",
+        "Don't complain when life stays the same. You picked this distraction.",
+        "Put the phone down and go earn the life you keep daydreaming about.",
+    )
+    private var lastHardMsgIdx = -1
+    private var lastBlockNotifAtMs = 0L
+
+    private fun pickHardMessage(): String {
+        val pool = HARD_MESSAGES
+        if (pool.size == 1) return pool[0]
+        var idx = (Math.random() * pool.size).toInt()
+        if (idx == lastHardMsgIdx) idx = (idx + 1) % pool.size
+        lastHardMsgIdx = idx
+        return pool[idx]
+    }
+
     // Nudges tracking
     private var sittingStartMs = 0L
     private var sittingReels = 0
@@ -517,7 +553,7 @@ object ReducerEngine {
                 recentOpens.removeFirst()
             }
             if (recentOpens.size >= state.nudges.intensity.opensPerHour) {
-                maybePostNudge(service, "You opened distracting apps ${recentOpens.size} times this hour.")
+                maybePostNudge(service, "${recentOpens.size} distracting opens this hour. ${pickHardMessage()}")
                 recentOpens.clear()
             }
         } else {
@@ -783,7 +819,7 @@ object ReducerEngine {
             }
             val nudgeCfg = state.nudges
             val nudgeMsg = if (nudgeCfg.enabled && sittingReels >= nudgeCfg.intensity.reelStreak) {
-                val msg = "You scrolled $sittingReels short videos in a row."
+                val msg = "$sittingReels short videos in a row. ${pickHardMessage()}"
                 sittingReels = 0
                 msg
             } else null
@@ -1439,11 +1475,11 @@ object ReducerEngine {
         if (nudge.enabled && isScreenOn && pkg != null && isDistractingForNudge(pkg) && sittingStartMs > 0L) {
             val satMin = (System.currentTimeMillis() - sittingStartMs) / 60_000L
             if (satMin >= nudge.intensity.sessionMinutes) {
-                val reason = nudge.reason.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""
-                maybePostNudge(service, "You've been in ${appLabel(service, pkg)} for ${satMin}m$reason.")
+                val reason = nudge.reason.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                maybePostNudge(service, "${satMin}m in ${appLabel(service, pkg)}$reason. ${pickHardMessage()}")
                 sittingStartMs = System.currentTimeMillis()
             } else if (nudge.lateNightEnabled && isPastBedtime(nudge.bedtimeMinutes)) {
-                maybePostNudge(service, "Past your bedtime (${ScheduleMatcher.formatMinutes(nudge.bedtimeMinutes)}). Time to wind down?")
+                maybePostNudge(service, "Past bedtime (${ScheduleMatcher.formatMinutes(nudge.bedtimeMinutes)}). ${pickHardMessage()}")
             }
         }
     }
@@ -1522,13 +1558,30 @@ object ReducerEngine {
     private fun isDistractingForNudge(pkg: String): Boolean =
         pkg in state.appBlocker.packages || pkg in ReducerConstants.REEL_PACKAGES
 
-    private fun maybePostNudge(service: AccessibilityService, message: String) {
+    private fun postNudgeNotification(service: AccessibilityService, title: String, message: String) {
         val nm = service.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
         val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION) return
         if (!ReducerPermissions.isGranted(service, ReducerKey.NOTIFICATIONS)) return
 
+        val openIntent = PendingIntent.getActivity(
+            service, 0,
+            Intent(service, ReducerGuardActivity::class.java).putExtra(ReducerGuardActivity.EXTRA_MODE, ReducerGuardActivity.MODE_URGE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notif = NotificationCompat.Builder(service, CHANNEL_NUDGES)
+            .setSmallIcon(R.drawable.ic_settings_home)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(openIntent)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(NOTIF_NUDGE_ID, notif) }
+    }
+
+    private fun maybePostNudge(service: AccessibilityService, message: String) {
         val day = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
         if (day != nudgesDayKey) {
             nudgesDayKey = day
@@ -1540,20 +1593,19 @@ object ReducerEngine {
         if (lastNudgeAtMs != 0L && now - lastNudgeAtMs < intensity.gapMinutes * 60_000L) return
         lastNudgeAtMs = now
         nudgesSentToday++
+        postNudgeNotification(service, service.getString(R.string.nudge_notif_title), message)
+    }
 
-        val openIntent = PendingIntent.getActivity(
-            service, 0,
-            Intent(service, ReducerGuardActivity::class.java).putExtra(ReducerGuardActivity.EXTRA_MODE, ReducerGuardActivity.MODE_URGE),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val notif = NotificationCompat.Builder(service, CHANNEL_NUDGES)
-            .setSmallIcon(R.drawable.ic_settings_home)
-            .setContentTitle(service.getString(R.string.nudge_notif_title))
-            .setContentText(message)
-            .setContentIntent(openIntent)
-            .setAutoCancel(true)
-            .build()
-        runCatching { nm.notify(NOTIF_NUDGE_ID, notif) }
+    private fun maybePostBlockedRoast(service: AccessibilityService, source: String, target: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastBlockNotifAtMs < 15_000L) return
+        lastBlockNotifAtMs = now
+        val label = when {
+            target.isBlank() -> "Distraction"
+            source == ReducerConstants.SOURCE_APP || source == ReducerConstants.SOURCE_FOCUS -> appLabel(service, target)
+            else -> target
+        }
+        postNudgeNotification(service, "Blocked · $label", pickHardMessage())
     }
 
     private fun syncFocusNotification(service: Context, s: ReducerState) {
@@ -1619,6 +1671,7 @@ object ReducerEngine {
             putExtra(ReducerGuardActivity.EXTRA_SENTENCE, sentence)
             putExtra(ReducerGuardActivity.EXTRA_UNLOCK_CAP, unlockCap)
         }
+        maybePostBlockedRoast(service, source, target)
         runCatching { service.startActivity(intent) }
     }
 

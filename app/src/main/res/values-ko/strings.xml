@@ -95,4 +95,6 @@
     <string name="sub_appearance">테마, 배경화면, 글꼴, 크기</string>
     <string name="sub_gestures">제스처, 잠금, 키보드</string>
     <string name="sub_hidden">숨긴 앱 보기</string>
+    <string name="settings_wellbeing">디지털 웰빙</string>
+    <string name="settings_launcher">런처</string>
 </resources>

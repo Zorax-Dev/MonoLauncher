@@ -97,4 +97,6 @@
     <string name="sub_appearance">Tema, sfondo, font, dimensione</string>
     <string name="sub_gestures">Gesti, blocco, tastiera</string>
     <string name="sub_hidden">Mostra app nascoste</string>
+    <string name="settings_wellbeing">Benessere</string>
+    <string name="settings_launcher">Launcher</string>
 </resources><!-- Italian -->

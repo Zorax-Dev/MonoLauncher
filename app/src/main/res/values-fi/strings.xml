@@ -96,4 +96,6 @@
     <string name="sub_appearance">Teema, tausta, fontti, koko</string>
     <string name="sub_gestures">Eleet, lukitus, näppäimistö</string>
     <string name="sub_hidden">Näytä piilotetut sovellukset</string>
+    <string name="settings_wellbeing">Hyvinvointi</string>
+    <string name="settings_launcher">Käynnistysohjelma</string>
 </resources>

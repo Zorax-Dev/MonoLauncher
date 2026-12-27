@@ -14,20 +14,49 @@ android {
     }
 
     defaultConfig {
-        applicationId "app.olauncher"
+        applicationId "app.monolauncher"
         minSdkVersion 24
         targetSdkVersion 36
         versionCode 118
-        versionName "v6.11.6"
+        versionName "v1.0.0"
 
         resourceConfigurations += ["en", "ar", "cs", "da", "de", "el", "es-rES", "es-rUS", "fa", "fi", "fr", "iw", "hi", "hr", "hu", "in", "it", "ja", "ko", "nb", "nl", "pl", "pt-rBR", "ro", "ru-rRU", "sv", "th", "tr", "uk", "vi", "zh", "zh-rTW"]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    def localProps = new Properties()
+    def localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.exists()) {
+        localPropsFile.withInputStream { localProps.load(it) }
+    }
+    def releaseStorePath = localProps.getProperty("release.storeFile")
+    def hasReleaseSigning = releaseStorePath && file(releaseStorePath).exists()
+
+    signingConfigs {
+        debug {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStorePath)
+                storePassword localProps.getProperty("release.storePassword")
+                keyAlias localProps.getProperty("release.keyAlias")
+                keyPassword localProps.getProperty("release.keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
             debuggable false
             minifyEnabled true
+            shrinkResources true
+            if (hasReleaseSigning) signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
@@ -43,9 +72,16 @@ android {
     }
     dependenciesInfo {
         includeInApk = false
-        includeInBundle = true
+        includeInBundle = false
     }
     namespace 'app.olauncher'
+
+    applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach {
+            def suffix = variant.buildType.name == "debug" ? "-debug" : (variant.signingReady ? "" : "-unsigned")
+            outputFileName = "MonoLauncher-${variant.versionName}${suffix}.apk"
+        }
+    }
 }
 
 dependencies {

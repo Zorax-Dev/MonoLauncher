@@ -98,4 +98,6 @@
     <string name="sub_appearance">主题、壁纸、字体、大小</string>
     <string name="sub_gestures">手势、双击锁屏、键盘</string>
     <string name="sub_hidden">查看或恢复隐藏应用</string>
+    <string name="settings_wellbeing">数字健康</string>
+    <string name="settings_launcher">启动器</string>
 </resources><!-- Chinese -->

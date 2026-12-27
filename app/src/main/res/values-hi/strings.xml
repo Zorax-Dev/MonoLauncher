@@ -96,4 +96,6 @@
     <string name="sub_appearance">थीम, वॉलपेपर, फ़ॉन्ट, आकार</string>
     <string name="sub_gestures">स्वाइप, लॉक, कीबोर्ड</string>
     <string name="sub_hidden">छिपे ऐप देखें या वापस लाएं</string>
+    <string name="settings_wellbeing">डिजिटल वेलबीइंग</string>
+    <string name="settings_launcher">लॉन्चर</string>
 </resources>

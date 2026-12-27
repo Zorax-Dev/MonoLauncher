@@ -98,4 +98,6 @@
     <string name="sub_appearance">Motyw, tapeta, czcionka, rozmiar</string>
     <string name="sub_gestures">Gesty, blokada, klawiatura</string>
     <string name="sub_hidden">Pokaż ukryte aplikacje</string>
+    <string name="settings_wellbeing">Cyfrowa równowaga</string>
+    <string name="settings_launcher">Program uruchamiający</string>
 </resources><!-- Polish -->

@@ -110,4 +110,6 @@
     <string name="sub_appearance">Theme, wallpaper, font, text size</string>
     <string name="sub_gestures">Swipe actions, double tap lock, keyboard</string>
     <string name="sub_hidden">View or restore hidden apps</string>
+    <string name="settings_wellbeing">Wellbeing</string>
+    <string name="settings_launcher">Launcher</string>
 </resources>

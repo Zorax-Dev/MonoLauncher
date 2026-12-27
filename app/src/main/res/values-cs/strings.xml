@@ -96,4 +96,6 @@
     <string name="sub_appearance">Motiv, tapeta, písmo, velikost</string>
     <string name="sub_gestures">Gesta, zámek, klávesnice</string>
     <string name="sub_hidden">Zobrazit nebo obnovit skryté aplikace</string>
+    <string name="settings_wellbeing">Digitální rovnováha</string>
+    <string name="settings_launcher">Spouštěč</string>
 </resources>

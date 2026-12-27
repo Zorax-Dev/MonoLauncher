@@ -95,4 +95,6 @@
     <string name="sub_appearance">主題、桌布、字型、大小</string>
     <string name="sub_gestures">手勢、雙擊鎖定、鍵盤</string>
     <string name="sub_hidden">檢視或還原隱藏應用</string>
+    <string name="settings_wellbeing">數位健康</string>
+    <string name="settings_launcher">啟動器</string>
 </resources><!-- Chinese (Taiwan) -->

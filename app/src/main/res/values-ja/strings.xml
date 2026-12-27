@@ -99,4 +99,6 @@
     <string name="sub_appearance">テーマ・壁紙・フォント・サイズ</string>
     <string name="sub_gestures">スワイプ・ロック・キーボード</string>
     <string name="sub_hidden">非表示アプリを表示</string>
+    <string name="settings_wellbeing">ウェルビーイング</string>
+    <string name="settings_launcher">ランチャー</string>
 </resources> <!-- Japanese -->

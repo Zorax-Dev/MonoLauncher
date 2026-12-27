@@ -96,4 +96,6 @@
     <string name="sub_appearance">Giao diện, hình nền, phông chữ, cỡ chữ</string>
     <string name="sub_gestures">Cử chỉ, khóa màn hình, bàn phím</string>
     <string name="sub_hidden">Xem ứng dụng đã ẩn</string>
+    <string name="settings_wellbeing">Sức khỏe kỹ thuật số</string>
+    <string name="settings_launcher">Trình khởi chạy</string>
 </resources>

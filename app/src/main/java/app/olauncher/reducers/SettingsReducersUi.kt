@@ -89,14 +89,7 @@ class SettingsReducersUi(
     private fun cardDrawable(): GradientDrawable = GradientDrawable().apply {
         cornerRadius = dp(18).toFloat()
         setColor(theme.card)
-        setStroke(1, theme.border)
     }
-
-    private fun badgeBg(highEmphasis: Boolean): Int =
-        if (highEmphasis) theme.badgeStrong else theme.badgeSubtle
-
-    private fun badgeIconTint(highEmphasis: Boolean): Int =
-        if (highEmphasis) theme.badgeStrongIcon else theme.badgeSubtleIcon
 
     private fun requireKeys(keys: List<ReducerKey>, onAllGranted: () -> Unit) {
         val missing = ReducerPermissions.missingKeys(context, keys)
@@ -165,11 +158,11 @@ class SettingsReducersUi(
         lastHubThemeId = theme.id
         reducersContainer.removeAllViews()
 
-        // Top section header: Focus Boundaries + "?" help button (matches ui1/ui2/ui3 uppercase tracked rhythm)
+        // Top section header: Focus Boundaries + "?" overview button (matches Settings main screen rhythm)
         val topHeader = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(2), dp(0), dp(4))
+            setPadding(dp(4), dp(0), dp(0), dp(4))
         }
         topHeader.addView(TextView(context).apply {
             text = "FOCUS BOUNDARIES"
@@ -183,126 +176,116 @@ class SettingsReducersUi(
             showDialog(context.createPaperInfoDialog(
                 title = "Reducers",
                 eyebrow = "Overview",
-                body = "Optional tools that pause distractions before they pull you in.\n\n• **Focus Boundaries** block apps, sites, reels, and distracting feeds.\n• **Mindful Nudges** add gentle timers, reminders, grayscale, and DND.\n• Tap any **`?`** icon on a card to learn how it works.\n\nAll processing stays **on this device**. Nothing leaves your phone.",
+                body = "Optional tools that pause distractions before they pull you in.\n\n• **Focus Boundaries** block apps, sites, reels, and distracting feeds.\n• **Mindful Nudges** add gentle timers, reminders, grayscale, and DND.\n• Tap the **`?`** icon inside any category page to learn how it works.\n\nAll processing stays **on this device**. Nothing leaves your phone.",
             ))
         })
         reducersContainer.addView(topHeader)
 
-        // Focus Boundaries cards (high-emphasis tonal badges like detail_1.png!)
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_app_blocker_aesthetic,
-            highEmphasis = true,
-            title = "Apps and Websites",
-            subtitle = if (s.appBlocker.enabled || s.keywordBlocker.enabled) {
-                "${s.appBlocker.packages.size} apps · ${s.keywordBlocker.keywords.size} web rules"
-            } else "Limit apps and websites",
-            active = s.appBlocker.enabled || s.keywordBlocker.enabled,
-            onClick = { onPushDetail("Apps and Websites", ::renderAppsAndWebsitesPage) }
-        ))
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_block_aesthetic,
-            highEmphasis = true,
-            title = "Short-Form Video",
-            subtitle = if (s.reelBlocker.enabled && s.reelBlocker.blockReels) {
-                "Blocking active · Today: ${ReducerStore.getTodayReelCount(context)}"
-            } else "Hide reels and shorts",
-            active = s.reelBlocker.enabled && s.reelBlocker.blockReels,
-            onClick = { onPushDetail("Short-Form Video", ::renderReelBlockerPage) }
-        ))
         val focusRunning = s.focus.active && s.focus.endsAtMs > System.currentTimeMillis()
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_timer_aesthetic,
-            highEmphasis = true,
-            title = "Focus Mode",
-            subtitle = if (focusRunning) {
-                val left = ((s.focus.endsAtMs - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)
-                "Running · ${left}m left · R${s.focus.currentRound}/${s.focus.totalRounds}"
-            } else "Timed deep-work & Pomodoro rounds",
-            active = focusRunning,
-            onClick = { onPushDetail("Focus Mode", ::renderFocusPage) }
-        ))
         val hiderCount = s.uiHider.enabledPresetIds.size
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_hide,
-            highEmphasis = true,
-            title = "UI Hider",
-            subtitle = if (s.uiHider.enabled && hiderCount > 0) {
-                "$hiderCount active feed & tab rules"
-            } else "Hide distracting feeds, grids & tabs",
-            active = s.uiHider.enabled && hiderCount > 0,
-            onClick = { onPushDetail("UI Hider", ::renderUiHiderPage) }
-        ))
+        reducersContainer.addView(settingsGroupCard().apply {
+            addView(reducerRow(
+                iconRes = R.drawable.ic_app_blocker_aesthetic,
+                title = "Apps and Websites",
+                subtitle = if (s.appBlocker.enabled || s.keywordBlocker.enabled) {
+                    "${s.appBlocker.packages.size} apps · ${s.keywordBlocker.keywords.size} web rules"
+                } else "Limit apps and websites",
+                active = s.appBlocker.enabled || s.keywordBlocker.enabled,
+                onClick = { onPushDetail("Apps and Websites", ::renderAppsAndWebsitesPage) }
+            ))
+            addView(reducerRow(
+                iconRes = R.drawable.ic_block_aesthetic,
+                title = "Short-Form Video",
+                subtitle = if (s.reelBlocker.enabled && s.reelBlocker.blockReels) {
+                    "Blocking active · Today: ${ReducerStore.getTodayReelCount(context)}"
+                } else "Hide reels and shorts",
+                active = s.reelBlocker.enabled && s.reelBlocker.blockReels,
+                onClick = { onPushDetail("Short-Form Video", ::renderReelBlockerPage) }
+            ))
+            addView(reducerRow(
+                iconRes = R.drawable.ic_timer_aesthetic,
+                title = "Focus Mode",
+                subtitle = if (focusRunning) {
+                    val left = ((s.focus.endsAtMs - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)
+                    "Running · ${left}m left · R${s.focus.currentRound}/${s.focus.totalRounds}"
+                } else "Timed deep-work & Pomodoro rounds",
+                active = focusRunning,
+                onClick = { onPushDetail("Focus Mode", ::renderFocusPage) }
+            ))
+            addView(reducerRow(
+                iconRes = R.drawable.ic_hide,
+                title = "UI Hider",
+                subtitle = if (s.uiHider.enabled && hiderCount > 0) {
+                    "$hiderCount active feed & tab rules"
+                } else "Hide distracting feeds, grids & tabs",
+                active = s.uiHider.enabled && hiderCount > 0,
+                onClick = { onPushDetail("UI Hider", ::renderUiHiderPage) }
+            ))
+        })
 
-        // Section: Mindful Nudges (calm muted tonal badges like detail_1.png & detail_2.png!)
+        // Section: Mindful Nudges (grouped card matching Settings main screen)
         reducersContainer.addView(groupLabel("Mindful Nudges"))
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_chart_aesthetic,
-            highEmphasis = false,
-            title = "Short-Form Video Counter",
-            subtitle = if (s.reelBlocker.counterOverlay) {
-                "Live overlay on · ${ReducerStore.getTodayReelCount(context)} today"
-            } else "Count the short videos you watch",
-            active = s.reelBlocker.enabled && s.reelBlocker.counterOverlay,
-            onClick = { onPushDetail("Video Counter", ::renderReelCounterPage) }
-        ))
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_intent_aesthetic,
-            highEmphasis = false,
-            title = "Mindful Messages",
-            subtitle = if (s.mindfulMessage.enabled) "${s.mindfulMessage.packages.size} apps with live reminder" else "Show gentle reminders on screen",
-            active = s.mindfulMessage.enabled,
-            onClick = { onPushDetail("Mindful Messages", ::renderMindfulMessagesPage) }
-        ))
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_notifications_outline,
-            highEmphasis = false,
-            title = "Scheduled Notifications",
-            subtitle = if (s.scheduledNotifs.enabled) "${s.scheduledNotifs.deliveryMinutes.size} digests per day" else "Get notifications at set times",
-            active = s.scheduledNotifs.enabled,
-            onClick = { onPushDetail("Scheduled Alerts", ::renderScheduledNotifsPage) }
-        ))
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_timer_aesthetic,
-            highEmphasis = false,
-            title = "Auto DND",
-            subtitle = if (s.autoDnd.enabled) "Active ${ScheduleMatcher.formatWindow(s.autoDnd.schedule)}" else "Silence your phone at set times",
-            active = s.autoDnd.enabled,
-            onClick = { onPushDetail("Auto DND", ::renderAutoDndPage) }
-        ))
-        reducersContainer.addView(reducerCard(
-            iconRes = R.drawable.ic_grayscale_aesthetic,
-            highEmphasis = false,
-            title = "Grayscale Filter",
-            subtitle = if (s.grayscale.enabled) "${s.grayscale.packages.size} apps desaturated" else "Make your screen black and white",
-            active = s.grayscale.enabled,
-            onClick = { onPushDetail("Grayscale Filter", ::renderGrayscalePage) }
-        ))
-
-        // Collapsible: Self awareness (smooth expand/collapse + rotating chevron!)
-        val awarenessContent = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (awarenessExpanded) View.VISIBLE else View.GONE
-            addView(reducerCard(
+        reducersContainer.addView(settingsGroupCard().apply {
+            addView(reducerRow(
+                iconRes = R.drawable.ic_chart_aesthetic,
+                title = "Short-Form Video Counter",
+                subtitle = if (s.reelBlocker.counterOverlay) {
+                    "Live overlay on · ${ReducerStore.getTodayReelCount(context)} today"
+                } else "Count the short videos you watch",
+                active = s.reelBlocker.enabled && s.reelBlocker.counterOverlay,
+                onClick = { onPushDetail("Video Counter", ::renderReelCounterPage) }
+            ))
+            addView(reducerRow(
+                iconRes = R.drawable.ic_intent_aesthetic,
+                title = "Mindful Messages",
+                subtitle = if (s.mindfulMessage.enabled) "${s.mindfulMessage.packages.size} apps with live reminder" else "Show gentle reminders on screen",
+                active = s.mindfulMessage.enabled,
+                onClick = { onPushDetail("Mindful Messages", ::renderMindfulMessagesPage) }
+            ))
+            addView(reducerRow(
                 iconRes = R.drawable.ic_notifications_outline,
-                highEmphasis = false,
+                title = "Scheduled Notifications",
+                subtitle = if (s.scheduledNotifs.enabled) "${s.scheduledNotifs.deliveryMinutes.size} digests per day" else "Get notifications at set times",
+                active = s.scheduledNotifs.enabled,
+                onClick = { onPushDetail("Scheduled Alerts", ::renderScheduledNotifsPage) }
+            ))
+            addView(reducerRow(
+                iconRes = R.drawable.ic_timer_aesthetic,
+                title = "Auto DND",
+                subtitle = if (s.autoDnd.enabled) "Active ${ScheduleMatcher.formatWindow(s.autoDnd.schedule)}" else "Silence your phone at set times",
+                active = s.autoDnd.enabled,
+                onClick = { onPushDetail("Auto DND", ::renderAutoDndPage) }
+            ))
+            addView(reducerRow(
+                iconRes = R.drawable.ic_grayscale_aesthetic,
+                title = "Grayscale Filter",
+                subtitle = if (s.grayscale.enabled) "${s.grayscale.packages.size} apps desaturated" else "Make your screen black and white",
+                active = s.grayscale.enabled,
+                onClick = { onPushDetail("Grayscale Filter", ::renderGrayscalePage) }
+            ))
+        })
+
+        // Collapsible: Self awareness
+        val records = ReducerStore.getCravings(context)
+        val drop = UsageFormatter.averageDrop(records)
+        val awarenessContent = settingsGroupCard().apply {
+            visibility = if (awarenessExpanded) View.VISIBLE else View.GONE
+            addView(reducerRow(
+                iconRes = R.drawable.ic_notifications_outline,
                 title = "Nudges",
                 subtitle = if (s.nudges.enabled) "${s.nudges.intensity.name.lowercase().replaceFirstChar(Char::uppercase)} autopilot pings" else "A heads up when you've been on your phone too long",
                 active = s.nudges.enabled,
                 onClick = { onPushDetail("Nudges", ::renderNudgesPage) }
             ))
-            addView(reducerCard(
+            addView(reducerRow(
                 iconRes = R.drawable.ic_water_drop,
-                highEmphasis = false,
                 title = "Sip & Stretch",
                 subtitle = if (s.sipStretch.enabled) "${s.sipStretch.usageMinutes}m use / ${s.sipStretch.breakMinutes}m break" else "Take breaks to drink water and stretch",
                 active = s.sipStretch.enabled,
                 onClick = { onPushDetail("Sip & Stretch", ::renderSipStretchPage) }
             ))
-            val records = ReducerStore.getCravings(context)
-            val drop = UsageFormatter.averageDrop(records)
-            addView(reducerCard(
+            addView(reducerRow(
                 iconRes = R.drawable.ic_waves,
-                highEmphasis = false,
                 title = "Urge Surfing",
                 subtitle = when {
                     drop != null -> "${records.size} sessions · avg −$drop pts"
@@ -320,37 +303,33 @@ class SettingsReducersUi(
         }
         reducersContainer.addView(collapsibleSection("Self awareness", awarenessExpanded) { expanded ->
             awarenessExpanded = expanded
-            if (animate) TransitionManager.beginDelayedTransition(reducersContainer, AutoTransition().setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)))
+            if (animate && reducersContainer.isLaidOut) TransitionManager.beginDelayedTransition(reducersContainer, AutoTransition().setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)))
             awarenessContent.visibility = if (expanded) View.VISIBLE else View.GONE
         })
         reducersContainer.addView(awarenessContent)
 
-        // Collapsible: Reducer logs (smooth expand/collapse + rotating chevron!)
+        // Collapsible: Reducer logs
         val allEvents = ReducerStore.getBlockEvents(context)
         val intentCount = allEvents.count { it.source == ReducerConstants.SOURCE_INTENT }
         val blockCount = allEvents.size - intentCount
-        val logsContent = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+        val logsContent = settingsGroupCard().apply {
             visibility = if (logsExpanded) View.VISIBLE else View.GONE
-            addView(reducerCard(
+            addView(reducerRow(
                 iconRes = R.drawable.ic_intent_aesthetic,
-                highEmphasis = false,
                 title = "Intent log",
                 subtitle = "$intentCount unlock reasons saved locally",
                 active = false,
                 onClick = { onPushDetail("Intent log", ::renderIntentLogPage) }
             ))
-            addView(reducerCard(
+            addView(reducerRow(
                 iconRes = R.drawable.ic_block_aesthetic,
-                highEmphasis = false,
                 title = "Block log",
                 subtitle = "$blockCount blocked events recorded",
                 active = false,
                 onClick = { onPushDetail("Block log", ::renderBlockLogPage) }
             ))
-            addView(reducerCard(
+            addView(reducerRow(
                 iconRes = R.drawable.ic_chart_aesthetic,
-                highEmphasis = false,
                 title = "Advanced analytics",
                 subtitle = "See where your time goes over 7 days",
                 active = false,
@@ -359,19 +338,24 @@ class SettingsReducersUi(
         }
         reducersContainer.addView(collapsibleSection("Reducer logs", logsExpanded) { expanded ->
             logsExpanded = expanded
-            if (animate) TransitionManager.beginDelayedTransition(reducersContainer, AutoTransition().setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)))
+            if (animate && reducersContainer.isLaidOut) TransitionManager.beginDelayedTransition(reducersContainer, AutoTransition().setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)))
             logsContent.visibility = if (expanded) View.VISIBLE else View.GONE
         })
         reducersContainer.addView(logsContent)
 
-        // Compact Access Keys footer row (clean single-line nav row like Curbox's lower rows!)
+        // Permissions group (matches Settings main screen grouped card)
         val granted = ReducerKey.entries.count { ReducerPermissions.isGranted(context, it) }
         val totalKeys = ReducerKey.entries.size
-        reducersContainer.addView(flatNavRow(
-            title = "Access keys",
-            trailing = "$granted / $totalKeys granted",
-            onClick = { onPushDetail("Access keys", ::renderAccessKeysPage) }
-        ))
+        reducersContainer.addView(groupLabel("Permissions"))
+        reducersContainer.addView(settingsGroupCard().apply {
+            addView(reducerRow(
+                iconRes = R.drawable.ic_settings_reducers,
+                title = "Access keys",
+                subtitle = "$granted / $totalKeys granted",
+                active = granted == totalKeys,
+                onClick = { onPushDetail("Access keys", ::renderAccessKeysPage) }
+            ))
+        })
     }
 
     // Apps and Websites summary cards (matches Curbox's Videos group card + toggle!)
@@ -433,7 +417,10 @@ class SettingsReducersUi(
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(12) }
             }
             textCol.addView(rowTitle(context.getString(key.labelRes)))
-            textCol.addView(rowSub(context.getString(key.messageRes).substringBefore('.')))
+            textCol.addView(rowSub(context.getString(key.messageRes).substringBefore('.')).apply {
+                text = MonoUi.formatRichCopy(context, context.getString(key.messageRes).substringBefore('.'))
+                maxLines = 3
+            })
             row.addView(textCol)
             row.addView(statusPill(if (granted) "GRANTED" else "GRANT", highlighted = !granted))
             c.addView(row)
@@ -1207,7 +1194,7 @@ class SettingsReducersUi(
             isClickable = true; isFocusable = true
             setOnClickListener {
                 mindfulLookExpanded = !mindfulLookExpanded
-                if (animate) TransitionManager.beginDelayedTransition(host, AutoTransition().setDuration(200L))
+                if (animate && host.isLaidOut) TransitionManager.beginDelayedTransition(host, AutoTransition().setDuration(200L))
                 lookBody.visibility = if (mindfulLookExpanded) View.VISIBLE else View.GONE
                 lookBody.alpha = if (mindfulLookExpanded) 1f else 0f
                 chevron.animate().rotation(if (mindfulLookExpanded) 90f else 0f).setDuration(if (animate) 200L else 0L).start()
@@ -1625,9 +1612,26 @@ class SettingsReducersUi(
             setOnClickListener { onClick() }
         }
 
-    private fun reducerCard(
+    /** Matches Settings main screen grouped rounded container (SettingsGroup + tintSettingsHub). */
+    private fun settingsGroupCard() = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            cornerRadius = 18f * context.resources.displayMetrics.density
+            setColor(theme.card)
+        }
+        clipToOutline = true
+        showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        dividerPadding = dp(18)
+        dividerDrawable = GradientDrawable().apply {
+            setSize(1, 1)
+            setColor(theme.border)
+        }
+        layoutParams = LinearLayout.LayoutParams(-1, -2)
+    }
+
+    /** Matches Settings main screen row (SettingsRow: 62dp min, bare 22dp fgMuted icon, ripple, 24dp chevron). */
+    private fun reducerRow(
         iconRes: Int,
-        highEmphasis: Boolean,
         title: String,
         subtitle: String,
         active: Boolean,
@@ -1635,37 +1639,31 @@ class SettingsReducersUi(
     ) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(76)
-        background = cardDrawable()
-        setPadding(dp(16), dp(14), dp(14), dp(14))
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
-        isClickable = true; isFocusable = true
+        minimumHeight = dp(62)
+        setPadding(dp(18), dp(12), dp(18), dp(12))
+        val out = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
+        setBackgroundResource(out.resourceId)
+        isClickable = true
+        isFocusable = true
         setOnClickListener { onClick() }
-        applyPressScale(this)
 
-        // 44x44dp rounded-square icon badge (keeps titles single-line and balanced across widths)
-        addView(FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(13).toFloat()
-                setColor(badgeBg(highEmphasis))
-            }
-            addView(ImageView(context).apply {
-                setImageResource(iconRes)
-                ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(badgeIconTint(highEmphasis)))
-                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
-            })
+        addView(ImageView(context).apply {
+            setImageResource(iconRes)
+            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted))
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(16) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
 
         val textCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(14); marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         textCol.addView(TextView(context).apply {
             text = title
             setTextColor(fg)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         textCol.addView(TextView(context).apply {
             text = subtitle
@@ -1679,13 +1677,14 @@ class SettingsReducersUi(
 
         if (active) addView(View(context).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fg) }
-            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginStart = dp(10) }
         })
 
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_chevron_right)
-            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(ColorUtils.setAlphaComponent(fgMuted, 190)))
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted))
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(if (active) 8 else 12) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
     }
 
@@ -1695,20 +1694,22 @@ class SettingsReducersUi(
             setImageResource(R.drawable.ic_chevron_right)
             ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted))
             rotation = if (expanded) 90f else 0f
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(52)
-            setPadding(dp(4), dp(14), dp(6), dp(8))
-            isClickable = true; isFocusable = true
+            minimumHeight = dp(48)
+            setPadding(dp(4), dp(18), dp(4), dp(6))
+            isClickable = true
+            isFocusable = true
             addView(TextView(context).apply {
-                text = title
+                text = title.uppercase(Locale.US)
                 setTextColor(fgMuted)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                letterSpacing = 0.02f
+                letterSpacing = 0.08f
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
             addView(arrow)
@@ -1718,29 +1719,6 @@ class SettingsReducersUi(
                 onToggle(expanded)
             }
         }
-    }
-
-    private fun flatNavRow(title: String, trailing: String, onClick: () -> Unit) = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(52)
-        setPadding(dp(4), dp(10), dp(6), dp(10))
-        isClickable = true; isFocusable = true
-        setOnClickListener { onClick() }
-        addView(TextView(context).apply {
-            text = title; setTextColor(fgMuted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        addView(TextView(context).apply {
-            text = trailing; setTextColor(fgMuted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }
-        })
-        addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_chevron_right)
-            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted))
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-        })
     }
 
     // 3-way / 4-way rounded segmented pill bar matching "Chill | Balanced | Strict" in frame 00:07!
@@ -1808,12 +1786,13 @@ class SettingsReducersUi(
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         letterSpacing = 0.08f
-        setPadding(dp(4), dp(18), dp(4), dp(10))
+        setPadding(dp(4), dp(24), dp(4), dp(10))
     }
 
     private fun groupCard() = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         background = cardDrawable()
+        clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
     }
 
@@ -1823,7 +1802,7 @@ class SettingsReducersUi(
     }
 
     private fun rowTitle(text: String) = TextView(context).apply {
-        this.text = text; setTextColor(fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+        this.text = text; setTextColor(fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
@@ -1911,15 +1890,14 @@ class SettingsReducersUi(
         applyPressScale(this)
     }
 
-    // Curbox-style full-width stadium pill button: leading icon + centered label
+    // Full-width tonal action row matching Settings main screen card surface
     private fun curboxPillButton(iconRes: Int, label: String, onClick: () -> Unit) = FrameLayout(context).apply {
-        minimumHeight = dp(60)
+        minimumHeight = dp(56)
         background = GradientDrawable().apply {
-            cornerRadius = dp(30).toFloat()
+            cornerRadius = dp(18).toFloat()
             setColor(MonoUi.cardBg(context))
-            setStroke(1, MonoUi.border(context))
         }
-        setPadding(dp(20), dp(14), dp(20), dp(14))
+        setPadding(dp(18), dp(12), dp(18), dp(12))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
         isClickable = true; isFocusable = true
         setOnClickListener { onClick() }

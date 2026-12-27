@@ -98,4 +98,6 @@
     <string name="sub_appearance">Thema, achtergrond, lettertype, grootte</string>
     <string name="sub_gestures">Gebaren, vergrendelen, toetsenbord</string>
     <string name="sub_hidden">Verborgen apps tonen</string>
+    <string name="settings_wellbeing">Welzijn</string>
+    <string name="settings_launcher">Launcher</string>
 </resources><!-- Dutch -->

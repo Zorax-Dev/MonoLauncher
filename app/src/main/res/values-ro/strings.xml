@@ -96,4 +96,6 @@
     <string name="sub_appearance">Temă, fundal, font, dimensiune</string>
     <string name="sub_gestures">Gesturi, blocare, tastatură</string>
     <string name="sub_hidden">Vezi aplicațiile ascunse</string>
+    <string name="settings_wellbeing">Stare de bine</string>
+    <string name="settings_launcher">Lansator</string>
 </resources>

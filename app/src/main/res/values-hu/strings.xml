@@ -97,4 +97,6 @@
     <string name="sub_appearance">Téma, háttérkép, betűtípus, méret</string>
     <string name="sub_gestures">Gesztusok, zárolás, billentyűzet</string>
     <string name="sub_hidden">Rejtett alkalmazások megjelenítése</string>
+    <string name="settings_wellbeing">Digitális jóllét</string>
+    <string name="settings_launcher">Indító</string>
 </resources><!-- Hungarian -->

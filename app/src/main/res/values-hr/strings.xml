@@ -98,4 +98,6 @@
     <string name="sub_appearance">Tema, pozadina, font, veličina</string>
     <string name="sub_gestures">Geste, zaključavanje, tipkovnica</string>
     <string name="sub_hidden">Prikaži skrivene aplikacije</string>
+    <string name="settings_wellbeing">Digitalna dobrobit</string>
+    <string name="settings_launcher">Pokretač</string>
 </resources><!-- Croatian -->

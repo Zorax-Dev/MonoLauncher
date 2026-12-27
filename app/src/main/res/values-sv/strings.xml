@@ -97,4 +97,6 @@
     <string name="sub_appearance">Tema, bakgrund, typsnitt, storlek</string>
     <string name="sub_gestures">Gester, lås, tangentbord</string>
     <string name="sub_hidden">Visa dolda appar</string>
+    <string name="settings_wellbeing">Välmående</string>
+    <string name="settings_launcher">Startapp</string>
 </resources><!-- Swedish -->

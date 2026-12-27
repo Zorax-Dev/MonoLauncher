@@ -98,4 +98,6 @@
     <string name="sub_appearance">Tema, duvar kâğıdı, yazı tipi, boyut</string>
     <string name="sub_gestures">Hareketler, kilit, klavye</string>
     <string name="sub_hidden">Gizli uygulamaları göster</string>
+    <string name="settings_wellbeing">Dijital denge</string>
+    <string name="settings_launcher">Başlatıcı</string>
 </resources><!-- Turkish -->

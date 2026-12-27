@@ -98,4 +98,6 @@
     <string name="sub_appearance">Tema, wallpaper, font, ukuran</string>
     <string name="sub_gestures">Gestur, kunci, keyboard</string>
     <string name="sub_hidden">Lihat aplikasi tersembunyi</string>
+    <string name="settings_wellbeing">Kesehatan digital</string>
+    <string name="settings_launcher">Peluncur</string>
 </resources><!-- Indonesian -->

@@ -19,5 +19,13 @@ class RichCopyTest {
         assertFalse(lines[1].isBullet)
         assertTrue(lines[1].spans.isEmpty())
     }
+
+    @Test
+    fun matchesAppQueryByLabelOrPackageIgnoringCase() {
+        assertTrue(MonoUi.matchesAppQuery("com.instagram.android", "Instagram", ""))
+        assertTrue(MonoUi.matchesAppQuery("com.instagram.android", "Instagram", "  INSTA "))
+        assertTrue(MonoUi.matchesAppQuery("com.google.android.youtube", "YouTube", "google.android"))
+        assertFalse(MonoUi.matchesAppQuery("com.whatsapp", "WhatsApp", "telegram"))
+    }
 }
 

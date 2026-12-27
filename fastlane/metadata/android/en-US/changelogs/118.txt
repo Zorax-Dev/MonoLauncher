@@ -1,0 +1,7 @@
+Initial MonoLauncher v1.0.0 release:
+- Completely offline launcher with zero internet permission, ads, or cloud backup.
+- Text-only A-Z app drawer with wave scrub strip and local search.
+- Integrated Curbox distraction reducers and interactive Usage dashboard.
+- 19 Sanzo Wada theme modes preserving your existing wallpaper.
+- Refined grouped settings navigation, contrast, and first-run hint.
+

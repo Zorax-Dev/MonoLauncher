@@ -98,4 +98,6 @@
     <string name="sub_appearance">Design, Hintergrund, Schrift, Größe</string>
     <string name="sub_gestures">Wischgesten, Sperren, Tastatur</string>
     <string name="sub_hidden">Versteckte Apps anzeigen</string>
+    <string name="settings_wellbeing">Digitales Wohlbefinden</string>
+    <string name="settings_launcher">Launcher</string>
 </resources>

@@ -96,4 +96,6 @@
     <string name="sub_appearance">Tema, bakgrunn, skrift, størrelse</string>
     <string name="sub_gestures">Bevegelser, lås, tastatur</string>
     <string name="sub_hidden">Vis skjulte apper</string>
+    <string name="settings_wellbeing">Digital balanse</string>
+    <string name="settings_launcher">Startprogram</string>
 </resources>

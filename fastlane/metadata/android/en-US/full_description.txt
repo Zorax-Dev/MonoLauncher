@@ -1,3 +1,15 @@
-<p>MonoLauncher is a text-based Android home screen. Choose up to eight home apps, rename or hide apps, and search the app drawer on your device.</p>
-<p>Swipe up for the drawer, down for notifications, or sideways for your chosen apps. Long press Home for settings. Double tap to lock is optional and uses the accessibility service on Android 9 and later.</p>
-<p>Keep your current wallpaper or choose a plain background. The launcher has no internet permission, downloads, promotions, or cloud backup. Optional screen time is calculated on your device.</p>
+<p>MonoLauncher is a fast, distraction-free, text-based Android launcher that works completely offline.</p>
+<p><b>Core launcher</b></p>
+<ul>
+<li>Zero internet permission, no ads, no analytics, no promotions, and no cloud backup.</li>
+<li>Clean home screen with up to eight apps, custom labels, hidden apps, and your existing wallpaper.</li>
+<li>Text-only A-Z app drawer with a wave scrub strip and local search that never auto-launches apps.</li>
+<li>19 theme modes based on Sanzo Wada palettes with multi-color swatch previews.</li>
+</ul>
+<p><b>Built-in Curbox distraction reducers (all optional)</b></p>
+<ul>
+<li>Local 7-day Usage dashboard with interactive dot-art visuals and app limits.</li>
+<li>App and website blocker, short-form video (Reels/Shorts) blocker and live counter, Focus Mode, grayscale overlay, UI Hider, mindful messages, scheduled notifications, auto DND, urge surfing, and break reminders.</li>
+</ul>
+<p><b>Credits</b></p>
+<p>Built on Olauncher (GPL-3.0) and adapted Curbox wellbeing features (GPL-3.0-or-later).</p>

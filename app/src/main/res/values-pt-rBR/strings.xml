@@ -98,4 +98,6 @@
     <string name="sub_appearance">Tema, papel de parede, fonte, tamanho</string>
     <string name="sub_gestures">Gestos, bloqueio, teclado</string>
     <string name="sub_hidden">Ver ou restaurar apps ocultos</string>
+    <string name="settings_wellbeing">Bem-estar</string>
+    <string name="settings_launcher">Inicializador</string>
 </resources><!-- Portuguese -->

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="usage_title">Usage</string>
-    <string name="sub_usage">Screen time, reels, blocks, focus</string>
+    <string name="sub_usage">Screen time and activity</string>
     <string name="reducers_title">Reducers</string>
-    <string name="sub_reducers">App, reel &amp; site blockers, focus, grayscale</string>
+    <string name="sub_reducers">App limits, blockers and focus</string>
 
     <string name="reducers_access_header">Access keys</string>
     <string name="reducers_blockers_header">Blockers</string>
@@ -96,6 +96,7 @@
     <string name="usage_clear_logs">Clear</string>
     <string name="usage_no_data">No app usage recorded for this day.</string>
     <string name="usage_no_logs">No blocks or mindful intents logged yet.</string>
+    <string name="first_run_hint">Swipe up for apps · Long press for settings\nSwipe down for notifications · Long press an app to edit</string>
     <string name="eyebrow_about">Guide</string>
     <string name="eyebrow_privacy">Privacy</string>
     <string name="eyebrow_permission">Permission</string>
