@@ -55,14 +55,21 @@ data class ReelBlockerConfig(
     val waitSeconds: Int = 15,
     val unlockDurationMinutes: Int = 5,
     val checkpointsOnly: Boolean = false,
-    val checkpointInterval: Int = 5,
-    val counterTextSizeSp: Int = 28,
+    val checkpointInterval: Int = 10,
+    val counterTextSizeSp: Int = 96,
     val counterTextOpacity: Int = 80,
     val counterTextColor: String = "#FFFFFF",
     val counterBgColor: String = "#000000",
-    val counterBgOpacity: Int = 70,
-    val counterPosition: String = "top_right",
-)
+    val counterBgOpacity: Int = 0,
+    val counterPositionX: Float = 0.5f,
+    val counterPositionY: Float = 0.3f,
+) {
+    fun shouldShowCounterAt(reelCount: Int): Boolean {
+        if (!checkpointsOnly) return true
+        val interval = checkpointInterval.coerceIn(2, 100)
+        return reelCount > 0 && reelCount % interval == 0
+    }
+}
 
 data class KeywordBlockerConfig(
     val enabled: Boolean = false,
@@ -96,8 +103,67 @@ data class GrayscaleConfig(
 data class MindfulMessageConfig(
     val enabled: Boolean = false,
     val packages: Set<String> = emptySet(),
-    val template: String = "{app} · {time_today} today · {reels_today} reels",
+    val template: String = "Is this really important?\nApp Usage: {app_usage_today}\nScreen Time: {screentime_today}\nSession: {live_session_duration}",
+    val textSizeSp: Int = 14,
+    val textColor: String = "#FFFFFF",
+    val textOpacity: Int = 100,
+    val bgColor: String = "#000000",
+    val bgOpacity: Int = 37,
+    val positionX: Float = 0.5f,
+    val positionY: Float = 0.05f,
 )
+
+data class UiHiderConfig(
+    val enabled: Boolean = false,
+    val enabledPresetIds: Set<String> = emptySet(),
+)
+
+/** Formats curbox-style live placeholders in Mindful Messages (pure JVM). */
+object MindfulMessageFormatter {
+    data class Token(val token: String, val label: String, val sample: String)
+
+    val TOKENS: List<Token> = listOf(
+        Token("{app_name}", "App name", "Instagram"),
+        Token("{app_usage_today}", "App usage today", "24m"),
+        Token("{screentime_today}", "Screen time today", "2h 14m"),
+        Token("{live_session_duration}", "Live session timer", "1m 18s"),
+        Token("{reels_today}", "Short videos today", "12"),
+    )
+
+    fun formatDurationLive(ms: Long): String {
+        val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return when {
+            hours > 0 -> "${hours}h ${mins}m ${secs}s"
+            mins > 0 -> "${mins}m ${secs}s"
+            else -> "${secs}s"
+        }
+    }
+
+    fun format(
+        template: String,
+        appName: String,
+        appUsageTodayMs: Long,
+        screenTimeTodayMs: Long,
+        liveSessionMs: Long,
+        reelsToday: Int,
+    ): String {
+        val appUsage = UsageFormatter.formatDuration(appUsageTodayMs)
+        val screenTime = UsageFormatter.formatDuration(screenTimeTodayMs)
+        val live = formatDurationLive(liveSessionMs)
+        val reels = reelsToday.toString()
+        return template
+            .replace("{app_name}", appName)
+            .replace("{app}", appName)
+            .replace("{app_usage_today}", appUsage)
+            .replace("{time_today}", appUsage)
+            .replace("{screentime_today}", screenTime)
+            .replace("{live_session_duration}", live)
+            .replace("{reels_today}", reels)
+    }
+}
 
 data class AutoDndConfig(
     val enabled: Boolean = false,
@@ -134,6 +200,7 @@ data class ReducerState(
     val focus: FocusConfig = FocusConfig(),
     val grayscale: GrayscaleConfig = GrayscaleConfig(),
     val mindfulMessage: MindfulMessageConfig = MindfulMessageConfig(),
+    val uiHider: UiHiderConfig = UiHiderConfig(),
     val autoDnd: AutoDndConfig = AutoDndConfig(),
     val scheduledNotifs: ScheduledNotifsConfig = ScheduledNotifsConfig(),
     val nudges: NudgesConfig = NudgesConfig(),
@@ -149,6 +216,7 @@ data class ReducerState(
             (focus.active && focus.endsAtMs > nowMs) ||
             grayscale.enabled ||
             mindfulMessage.enabled ||
+            (uiHider.enabled && uiHider.enabledPresetIds.isNotEmpty()) ||
             autoDnd.enabled ||
             nudges.enabled ||
             sipStretch.enabled
@@ -209,6 +277,7 @@ object ReducerConstants {
 
     val REEL_PACKAGES: Set<String> = setOf(
         "com.instagram.android",
+        "com.instagram.lite",
         "com.myinsta.android",
         "com.google.android.youtube",
         "app.revanced.android.youtube",

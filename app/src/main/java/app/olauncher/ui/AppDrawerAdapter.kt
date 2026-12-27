@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView
 import app.olauncher.R
 import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
+import app.olauncher.data.PaletteTheme
 import app.olauncher.data.WadaTheme
 import app.olauncher.databinding.AdapterAppDrawerBinding
 import app.olauncher.databinding.AdapterPrivateSpaceHeaderBinding
@@ -68,9 +69,20 @@ class AppDrawerAdapter(
 
     private val appFilter = createAppFilter()
     private val myUserHandle = android.os.Process.myUserHandle()
+    private var activeTheme: PaletteTheme = WadaTheme.all[0]
+    private var fgColorStateList: ColorStateList = ColorStateList.valueOf(activeTheme.fg)
+    private var themeVersion: Int = 0
 
     var appsList: MutableList<AppModel> = mutableListOf()
     var appFilteredList: MutableList<AppModel> = mutableListOf()
+
+    fun updateTheme(theme: PaletteTheme) {
+        if (themeVersion > 0 && activeTheme.id == theme.id) return
+        activeTheme = theme
+        fgColorStateList = ColorStateList.valueOf(theme.fg)
+        themeVersion++
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+    }
 
     override fun getItemViewType(position: Int): Int {
         return when (appFilteredList.getOrNull(position)) {
@@ -115,6 +127,7 @@ class AppDrawerAdapter(
             when (holder) {
                 is PrivateSpaceHeaderViewHolder -> {
                     holder.bind(
+                        activeTheme,
                         appLabelGravity,
                         privateSpaceToggleListener,
                         privateSpaceSettingsListener,
@@ -122,13 +135,16 @@ class AppDrawerAdapter(
                 }
 
                 is SectionHeaderViewHolder -> {
-                    if (appModel is AppModel.SectionHeader) holder.bind(appModel.letter, appLabelGravity)
+                    if (appModel is AppModel.SectionHeader) holder.bind(activeTheme, appModel.letter, appLabelGravity)
                 }
 
                 is ViewHolder -> holder.bind(
                     flag,
                     appLabelGravity,
                     myUserHandle,
+                    activeTheme,
+                    fgColorStateList,
+                    themeVersion,
                     appModel,
                     appClickListener,
                     appDeleteListener,
@@ -162,7 +178,7 @@ class AppDrawerAdapter(
             override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
                 results?.values?.let {
                     appFilteredList = it as MutableList<AppModel>
-                    submitList(appFilteredList)
+                    submitList(appFilteredList.toList())
                     onFilterResult?.invoke(appFilteredList.count { item ->
                         item !is AppModel.PrivateSpaceHeader && item !is AppModel.SectionHeader && item.appPackage.isNotEmpty()
                     })
@@ -185,7 +201,7 @@ class AppDrawerAdapter(
         )
         this.appsList = appsList
         this.appFilteredList = appsList
-        submitList(appsList)
+        submitList(appsList.toList())
     }
 
     fun launchFirstInList(query: String): Boolean {
@@ -201,23 +217,29 @@ class AppDrawerAdapter(
 
     class SectionHeaderViewHolder(private val binding: AdapterSectionHeaderBinding) :
         RecyclerView.ViewHolder(binding.root) {
-        fun bind(letter: Char, gravity: Int) {
-            val t = WadaTheme.active(binding.root.context)
+        private var appliedFg = 0
+        private var appliedAccent = 0
+        fun bind(t: PaletteTheme, letter: Char, gravity: Int) {
             binding.sectionTitle.text = letter.toString()
-            binding.sectionTitle.gravity = gravity
-            binding.sectionTitle.setTextColor(t.fg)
-            binding.sectionTick.setBackgroundColor(t.accent)
+            if (binding.sectionTitle.gravity != gravity) binding.sectionTitle.gravity = gravity
+            if (appliedFg != t.fg || appliedAccent != t.accent) {
+                appliedFg = t.fg
+                appliedAccent = t.accent
+                binding.sectionTitle.setTextColor(t.fg)
+                binding.sectionTick.setBackgroundColor(t.accent)
+            }
         }
     }
 
     class PrivateSpaceHeaderViewHolder(private val binding: AdapterPrivateSpaceHeaderBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bind(
+            t: PaletteTheme,
             appLabelGravity: Int,
             toggleListener: () -> Unit,
             settingsListener: () -> Unit,
         ) = with(binding) {
-            privateSpaceTitle.setTextColor(WadaTheme.active(root.context).fgMuted)
+            privateSpaceTitle.setTextColor(t.fgMuted)
             privateSpaceTitle.gravity = appLabelGravity
             privateSpaceTitle.setOnClickListener { toggleListener() }
             privateSpaceTitle.setOnLongClickListener {
@@ -229,10 +251,15 @@ class AppDrawerAdapter(
 
     class ViewHolder(private val binding: AdapterAppDrawerBinding) :
         RecyclerView.ViewHolder(binding.root) {
+        private var appliedThemeVersion = -1
+
         fun bind(
             flag: Int,
             appLabelGravity: Int,
             myUserHandle: UserHandle,
+            t: PaletteTheme,
+            fgList: ColorStateList,
+            themeVersion: Int,
             appModel: AppModel,
             clickListener: (AppModel, View?) -> Unit,
             appDeleteListener: (AppModel) -> Unit,
@@ -240,29 +267,29 @@ class AppDrawerAdapter(
             appHideListener: (AppModel, Int) -> Unit,
             appRenameListener: (AppModel, String) -> Unit,
         ) = with(binding) {
-            val t = WadaTheme.active(root.context)
             appHideLayout.visibility = View.GONE
             renameLayout.visibility = View.GONE
             appTitle.visibility = View.VISIBLE
-            appTitle.setTextColor(t.fg)
-            ImageViewCompat.setImageTintList(otherProfileIndicator, ColorStateList.valueOf(t.accent))
-            appHideLayout.setBackgroundColor(t.card)
-            val fgList = ColorStateList.valueOf(t.fg)
-            listOf(appDelete, appRename, appHide, appInfo, appMenuClose, tvSaveRename, appRenameClose).forEach {
-                it.setTextColor(t.fg)
-                it.setShadowLayer(0f, 0f, 0f, 0)
-                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(it, fgList)
+            if (appliedThemeVersion != themeVersion) {
+                appliedThemeVersion = themeVersion
+                appTitle.setTextColor(t.fg)
+                ImageViewCompat.setImageTintList(otherProfileIndicator, ColorStateList.valueOf(t.accent))
+                appHideLayout.setBackgroundColor(t.card)
+                styleActionText(appDelete, t.fg, fgList)
+                styleActionText(appRename, t.fg, fgList)
+                styleActionText(appHide, t.fg, fgList)
+                styleActionText(appInfo, t.fg, fgList)
+                styleActionText(appMenuClose, t.fg, fgList)
+                styleActionText(tvSaveRename, t.fg, fgList)
+                styleActionText(appRenameClose, t.fg, fgList)
+                etAppRename.setTextColor(t.fg)
+                etAppRename.setHintTextColor(t.fgMuted)
+                etAppRename.setShadowLayer(0f, 0f, 0f, 0)
             }
-            etAppRename.setTextColor(t.fg)
-            etAppRename.setHintTextColor(t.fgMuted)
-            etAppRename.setShadowLayer(0f, 0f, 0f, 0)
 
             // Show indicators in title based on app type and state
-            appTitle.text = buildString {
-                append(appModel.appLabel)
-                if (appModel.isNew) append(" ✦")
-            }
-            appTitle.gravity = appLabelGravity
+            appTitle.text = if (appModel.isNew) "${appModel.appLabel} ✦" else appModel.appLabel
+            if (appTitle.gravity != appLabelGravity) appTitle.gravity = appLabelGravity
             otherProfileIndicator.isVisible = appModel.user != myUserHandle
 
             appTitle.setOnClickListener { clickListener(appModel, it) }
@@ -346,6 +373,12 @@ class AppDrawerAdapter(
                 appTitle.visibility = View.VISIBLE
             }
             appHide.setOnClickListener { appHideListener(appModel, bindingAdapterPosition) }
+        }
+
+        private fun styleActionText(view: android.widget.TextView, fg: Int, fgList: ColorStateList) {
+            view.setTextColor(fg)
+            view.setShadowLayer(0f, 0f, 0f, 0)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(view, fgList)
         }
 
         private fun getAppName(context: Context, appPackage: String, user: UserHandle): String {

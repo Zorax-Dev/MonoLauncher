@@ -175,12 +175,12 @@ class MainActivity : AppCompatActivity() {
         viewModel.showDialog.observe(this) {
             when (it) {
                 Constants.Dialog.HIDDEN -> {
-                    showMessage(R.string.hidden_apps, R.string.hidden_apps_message, R.string.okay) {
+                    showMessage(R.string.hidden_apps, R.string.hidden_apps_message, R.string.okay, R.string.eyebrow_tip) {
                     }
                 }
 
                 Constants.Dialog.DIGITAL_WELLBEING -> {
-                    showMessage(R.string.screen_time, R.string.app_usage_message, R.string.permission) {
+                    showMessage(R.string.screen_time, R.string.app_usage_message, R.string.permission, R.string.eyebrow_permission) {
                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     }
                 }
@@ -188,9 +188,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showMessage(title: Int, message: Int, action: Int, clickListener: () -> Unit) {
+    private fun showMessage(title: Int, message: Int, action: Int, eyebrow: Int = 0, clickListener: () -> Unit) {
         messageDialog?.dismiss()
-        messageDialog = showMessageDialog(title, message, action, clickListener)
+        messageDialog = showMessageDialog(title, message, action, eyebrow, clickListener)
     }
 
     @SuppressLint("SourceLockedOrientationActivity")

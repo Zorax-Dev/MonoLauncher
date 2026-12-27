@@ -25,10 +25,10 @@
     <string name="white">White</string>
     <string name="wallpaper">Wallpaper</string>
     <string name="keep_current">Keep current</string>
-    <string name="theme_wallpaper_message">Keep your current wallpaper, or switch to a plain one that matches the new theme?</string>
+    <string name="theme_wallpaper_message">Keep your current wallpaper, or switch to a **plain solid canvas** matched to your selected theme?</string>
     <string name="change_default_launcher">Change default launcher</string>
     <string name="privacy">Privacy</string>
-    <string name="swipe_up_for_apps">1. Swipe up for all apps\n2. Long press anywhere for settings</string>
+    <string name="swipe_up_for_apps">• **Swipe up** — open all apps &amp; local search\n• **Swipe down** — pull notification shade\n• **Long press home** — open MonoLauncher settings\n• **Long press an app** — rename, hide, or inspect\n\nBuilt to run **100% offline** with zero ads or trackers.</string>
     <string name="apps_on_home_screen">Apps on home screen</string>
     <string name="left">Left</string>
     <string name="right">Right</string>
@@ -49,8 +49,7 @@
     <string name="dark">Dark</string>
     <string name="light">Light</string>
 
-    <string name="app_usage_message">To show/hide your screen time on the home screen, please allow or disallow the app usage permission.
-        \n\nNote: No app usage data is collected. Everything is processed on your device.</string>
+    <string name="app_usage_message">Allows MonoLauncher to display your **local screen time** and **7-day usage chart**.\n\n• **On-device only** — no data is uploaded or shared.\n• You can revoke this anytime in Android Settings.</string>
     <string name="accessibility_service_description">Used on this device for double tap to lock and optional distraction reducers (app, reel, and site blockers, grayscale, focus mode, and break reminders). Data never leaves your device.</string>
     <string name="close">Close</string>
     <string name="not_now">Not now</string>
@@ -59,11 +58,9 @@
     <string name="bottom_on">Bottom: On</string>
     <string name="bottom_off">Bottom: Off</string>
     <string name="please_set_olauncher_as_default_first">Please set MonoLauncher as default first</string>
-    <string name="hidden_apps_message">Note: Tap on \'MonoLauncher\' at the top of this Settings page to find your hidden apps.\n\nMore details available in our About page.</string>
-    <string name="accessibility_permission">Accessibility permission</string>
-    <string name="accessibility_disclosure">MonoLauncher uses the Accessibility Service API only for features you turn on: Double tap to lock, and optional on-device distraction reducers (app, reel, and site blocking, grayscale overlay, focus mode, mindful messages, and break reminders).
-    \n\nNo data is collected, stored externally, or shared. Nothing leaves your device.
-    \n\nTap Accept, then turn on MonoLauncher in your device\'s Accessibility settings.</string>
+    <string name="hidden_apps_message">Tap **`Hidden apps`** in Settings — or tap **`MonoLauncher Settings`** at the top — to view, launch, or restore any hidden app.</string>
+    <string name="accessibility_permission">Accessibility access</string>
+    <string name="accessibility_disclosure">Used **only** for features you explicitly turn on:\n\n• **Double tap to lock** the screen\n• **Distraction Reducers** — app, reel, and site blocking, grayscale, focus mode, mindful messages, UI Hider, and break reminders\n\n**Zero data** is collected, stored externally, or shared. Nothing leaves your phone.\n\nTap **`Accept`**, then enable **`MonoLauncher`** in Accessibility settings.</string>
     <string name="accept">Accept</string>
     <string name="permission">Permission</string>
     <string name="info">Info</string>
@@ -104,7 +101,7 @@
     <string name="invalid_shortcut">Invalid shortcut</string>
     <string name="shortcut_not_found">Shortcut not found</string>
     <string name="unable_to_open_shortcut">Unable to open shortcut</string>
-    <string name="offline_privacy">App search runs on this device. The launcher has no internet permission.</string>
+    <string name="offline_privacy">MonoLauncher has **no internet permission** and **no cloud backups**.\n\n• **App search &amp; shortcuts** run strictly on this device.\n• **Usage &amp; Reducers** read local Android stats only when you grant access.\n• **Zero** analytics, ads, trackers, or remote calls.</string>
     <string name="search_apps">Search apps</string>
     <string name="settings_title">MonoLauncher Settings</string>
     <string name="offline_private">Offline &amp; private</string>

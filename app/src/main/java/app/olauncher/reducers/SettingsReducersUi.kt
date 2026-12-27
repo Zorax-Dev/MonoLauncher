@@ -14,10 +14,12 @@ import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -27,10 +29,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.fragment.app.FragmentActivity
 import app.olauncher.R
 import app.olauncher.helper.createDialog
+import app.olauncher.helper.createPaperInfoDialog
 import app.olauncher.helper.getColorFromAttr
 import app.olauncher.helper.isEinkDisplay
 import app.olauncher.helper.isSystemAnimationsDisabled
@@ -61,7 +66,18 @@ class SettingsReducersUi(
 ) {
     private var awarenessExpanded = false
     private var logsExpanded = false
+    private var mindfulLookExpanded = false
     private var reelWeekOffset = 0
+    private var positionScrim: View? = null
+    private var lastHubStateVersion = -1
+    private var lastHubThemeId: String? = null
+
+    fun dismissOverlay() {
+        val scrim = positionScrim ?: return
+        positionScrim = null
+        scrim.animate().cancel()
+        (activity.window.decorView as? FrameLayout)?.removeView(scrim)
+    }
 
     private val theme get() = app.olauncher.data.WadaTheme.active(context)
     private val isDark get() = theme.isDark
@@ -93,6 +109,7 @@ class SettingsReducersUi(
             context = context,
             title = context.getString(first.titleRes),
             body = context.getString(first.messageRes),
+            eyebrow = context.getString(R.string.eyebrow_permission),
             actionLabel = context.getString(R.string.perm_grant_action),
             cancelLabel = context.getString(R.string.not_now),
             onAction = { ReducerPermissions.openPermission(activity, first) },
@@ -104,10 +121,48 @@ class SettingsReducersUi(
         ReducerEngine.applyStateFromUi(context)
     }
 
+    private val categoryHelp: Map<String, String> = mapOf(
+        "Apps and Websites" to "Blocks selected **apps**, **websites**, and **keywords** inside browsers when you hit a limit or during scheduled hours.\n\n• **How to use:** Open `App Blocker` or `Website Rules`, enable it, pick targets, and set an unlock friction.\n• **Requires:** `Accessibility` (plus `Usage access` for daily limits).",
+        "App Blocker" to "Pauses distracting **apps** once you hit a daily time limit or during scheduled hours.\n\n• **How to use:** Toggle on, select apps, optionally set a daily limit (`0` blocks immediately), and pick an unlock method.\n• **Requires:** `Accessibility` (plus `Usage access` for daily limits).",
+        "Website Rules" to "Watches browser address bars for blocked **domains** or **keywords** locally on this device.\n\n• **How to use:** Toggle on and add one keyword or domain per line. No URLs ever leave your phone.\n• **Requires:** `Accessibility`.",
+        "Short-Form Video" to "Detects and pauses **Reels**, **Shorts**, and **Spotlight** inside Instagram, YouTube, and Snapchat while keeping normal chats usable.\n\n• **How to use:** Enable blocking, set a daily video limit (`0` blocks immediately), and optionally allow Instagram DM reels.\n• **Requires:** `Accessibility`.",
+        "Focus Mode" to "Locks distracting apps for a **timed focus session** or repeating **Pomodoro** work/break rounds.\n\n• **How to use:** Choose block mode (selected apps or allow-only list), set duration and rounds, then tap **Start focus**.\n• **Requires:** `Accessibility` (optional `DND` & `Notifications`).",
+        "UI Hider" to "Covers **For You feeds**, **Explore grids**, **below-video recommendations**, and **Stories** using solid local overlays.\n\n• **How to use:** Toggle any app rule on — UI Hider activates automatically and keeps search, DMs, and Following tabs usable.\n• **Requires:** `Accessibility`.",
+        "Video Counter" to "Counts every **Reel**, **Short**, and **Spotlight** video you scroll past locally on your phone.\n\n• **How to use:** Enable the floating overlay, adjust size and opacity, or switch on **checkpoints only** for periodic nudges. Tap **Set counter position** to drag it where you want.\n• **Requires:** `Accessibility`.",
+        "Mindful Messages" to "Floats a calm **custom reminder** over chosen apps with live stats like today's app time, screen time, and session timer.\n\n• **How to use:** Turn on, pick target apps, edit your message using **Add live info**, and drag it to your preferred spot.\n• **Requires:** `Accessibility`.",
+        "Scheduled Alerts" to "Bundles non-urgent notifications into calm **scheduled digests** so your phone stops interrupting you all day.\n\n• **How to use:** Enable, pick your daily delivery times, and optionally exempt urgent apps. Notification contents are **never read or saved**.\n• **Requires:** `Notification access`.",
+        "Auto DND" to "Automatically turns on Android **Do Not Disturb** during your chosen sleep, study, or quiet hours.\n\n• **How to use:** Toggle on and set your start/end window. MonoLauncher only switches DND back off if it turned it on.\n• **Requires:** `Do Not Disturb` access.",
+        "Grayscale Filter" to "Applies a soft **desaturating tint overlay** over selected apps or during bedtime hours to make bright feeds less tempting.\n\n• **How to use:** Enable, choose specific apps (or leave empty with a schedule), and adjust your window.\n• **Requires:** `Accessibility`.",
+        "Nudges" to "Sends gentle local alerts when you stay on a **long sitting**, **reel streak**, or **frequent app-open loop**.\n\n• **How to use:** Pick `Chill`, `Balanced`, or `Strict` intensity — nudges stay quiet once you hit your daily cap.\n• **Requires:** `Notifications`.",
+        "Sip & Stretch" to "Tracks active phone time and prompts a short **screen break** so you can hydrate, blink, and stretch.\n\n• **How to use:** Enable and pick how many minutes of screen use trigger your break timer.\n• **Requires:** `Accessibility`.",
+        "Intent log" to "Shows the **reasons you wrote** before unlocking a paused app.\n\n• **How to use:** Enable **Write intent** as an unlock method inside `Apps and Websites`, then review entries here anytime.",
+        "Block log" to "Local timeline of every time an **app**, **site**, or **reel** was paused by your rules.\n\n• **Privacy:** Stored strictly on your device and never uploaded.",
+        "Analytics" to "Summarizes **7-day trends** across blocked attempts, short videos watched, focus minutes, and urge drops.\n\n• **How to use:** Open anytime to spot peak distraction hours.",
+        "Access keys" to "Shows which local **Android permissions** each Reducer needs.\n\n• **Privacy:** Every permission stays strictly on your device — MonoLauncher has **no internet permission**.",
+    )
+
+    fun hasHelpFor(title: String): Boolean = title in categoryHelp
+
+    fun showHelpFor(title: String) {
+        val body = categoryHelp[title] ?: return
+        showDialog(context.createPaperInfoDialog(title = title, body = body, eyebrow = "Guide"))
+    }
+
     // MAIN REDUCERS HUB (exact card rhythm & icons from reducers-tab.mp4)
+
+    fun renderHubIfNeeded() {
+        val curThemeId = theme.id
+        if (reducersContainer.childCount > 0 &&
+            lastHubStateVersion == ReducerStore.stateVersion &&
+            lastHubThemeId == curThemeId
+        ) return
+        renderHub()
+    }
 
     fun renderHub() {
         val s = ReducerStore.get(context)
+        lastHubStateVersion = ReducerStore.stateVersion
+        lastHubThemeId = theme.id
         reducersContainer.removeAllViews()
 
         // Top section header: Focus Boundaries + "?" help button (matches ui1/ui2/ui3 uppercase tracked rhythm)
@@ -124,21 +179,12 @@ class SettingsReducersUi(
             letterSpacing = 0.08f
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
-        topHeader.addView(TextView(context).apply {
-            text = "?"
-            setTextColor(fgMuted)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            minWidth = dp(44)
-            minHeight = dp(48)
-            contentDescription = "Help"
-            setOnClickListener {
-                showDialog(context.createDialog(
-                    R.string.reducers_title, R.string.okay,
-                    message = R.string.perm_accessibility_msg
-                ))
-            }
+        topHeader.addView(helpCircleButton("About Reducers") {
+            showDialog(context.createPaperInfoDialog(
+                title = "Reducers",
+                eyebrow = "Overview",
+                body = "Optional tools that pause distractions before they pull you in.\n\n• **Focus Boundaries** block apps, sites, reels, and distracting feeds.\n• **Mindful Nudges** add gentle timers, reminders, grayscale, and DND.\n• Tap any **`?`** icon on a card to learn how it works.\n\nAll processing stays **on this device**. Nothing leaves your phone.",
+            ))
         })
         reducersContainer.addView(topHeader)
 
@@ -175,6 +221,17 @@ class SettingsReducersUi(
             active = focusRunning,
             onClick = { onPushDetail("Focus Mode", ::renderFocusPage) }
         ))
+        val hiderCount = s.uiHider.enabledPresetIds.size
+        reducersContainer.addView(reducerCard(
+            iconRes = R.drawable.ic_hide,
+            highEmphasis = true,
+            title = "UI Hider",
+            subtitle = if (s.uiHider.enabled && hiderCount > 0) {
+                "$hiderCount active feed & tab rules"
+            } else "Hide distracting feeds, grids & tabs",
+            active = s.uiHider.enabled && hiderCount > 0,
+            onClick = { onPushDetail("UI Hider", ::renderUiHiderPage) }
+        ))
 
         // Section: Mindful Nudges (calm muted tonal badges like detail_1.png & detail_2.png!)
         reducersContainer.addView(groupLabel("Mindful Nudges"))
@@ -192,7 +249,7 @@ class SettingsReducersUi(
             iconRes = R.drawable.ic_intent_aesthetic,
             highEmphasis = false,
             title = "Mindful Messages",
-            subtitle = if (s.mindfulMessage.enabled) "${s.mindfulMessage.packages.size} apps with reminder pill" else "Show gentle reminders on screen",
+            subtitle = if (s.mindfulMessage.enabled) "${s.mindfulMessage.packages.size} apps with live reminder" else "Show gentle reminders on screen",
             active = s.mindfulMessage.enabled,
             onClick = { onPushDetail("Mindful Messages", ::renderMindfulMessagesPage) }
         ))
@@ -555,21 +612,6 @@ class SettingsReducersUi(
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         })
-        heroTitleRow.addView(TextView(context).apply {
-            text = "?"
-            setTextColor(fg)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            minWidth = dp(40); minHeight = dp(40)
-            contentDescription = "Help"
-            setOnClickListener {
-                MonoUi.showMessageSheet(
-                    context, "Short-Form Video Counter",
-                    "Counts Reels, Shorts, and Spotlight videos locally on this device. Enable the floating counter overlay to see your count while scrolling."
-                )
-            }
-        })
         heroTextCol.addView(heroTitleRow)
         heroTextCol.addView(TextView(context).apply {
             text = "Track the number of short videos you scroll"
@@ -683,9 +725,49 @@ class SettingsReducersUi(
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(12) }
         })
+        val cpContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            alpha = if (r.checkpointsOnly) 1f else 0f
+            visibility = if (r.checkpointsOnly) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        }
+        val cpLabel = sliderLabel("Checkpoint every: ${r.checkpointInterval} videos")
+        cpContainer.addView(cpLabel)
+        cpContainer.addView(DottedSliderView(context).apply {
+            minValue = 2; maxValue = 100; value = r.checkpointInterval.coerceIn(2, 100)
+            onValueChanged = { v -> cpLabel.text = "Checkpoint every: $v videos" }
+            onValueFinalized = { v -> update { it.copy(reelBlocker = it.reelBlocker.copy(checkpointInterval = v)) } }
+        })
         cpRow.addView(styledSwitch(r.checkpointsOnly) { en ->
             update { it.copy(reelBlocker = it.reelBlocker.copy(checkpointsOnly = en)) }
-            renderReelCounterPage(host)
+            cpContainer.animate().cancel()
+            if (en) {
+                if (cpContainer.visibility != View.VISIBLE) {
+                    cpContainer.alpha = 0f
+                    cpContainer.translationY = -dp(6).toFloat()
+                    cpContainer.visibility = View.VISIBLE
+                }
+                if (animate) {
+                    cpContainer.animate()
+                        .alpha(1f).translationY(0f)
+                        .setDuration(200L)
+                        .setInterpolator(PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+                        .start()
+                } else {
+                    cpContainer.alpha = 1f
+                    cpContainer.translationY = 0f
+                }
+            } else if (animate && cpContainer.visibility == View.VISIBLE) {
+                cpContainer.animate()
+                    .alpha(0f).translationY(-dp(6).toFloat())
+                    .setDuration(150L)
+                    .setInterpolator(PathInterpolator(0.3f, 0f, 1f, 1f))
+                    .withEndAction { cpContainer.visibility = View.GONE }
+                    .start()
+            } else {
+                cpContainer.alpha = 0f
+                cpContainer.visibility = View.GONE
+            }
         })
         dispCard.addView(cpRow)
         dispCard.addView(TextView(context).apply {
@@ -695,15 +777,7 @@ class SettingsReducersUi(
             setLineSpacing(dp(2).toFloat(), 1f)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
         })
-        if (r.checkpointsOnly) {
-            val cpLabel = sliderLabel("Checkpoint every: ${r.checkpointInterval} videos")
-            dispCard.addView(cpLabel)
-            dispCard.addView(DottedSliderView(context).apply {
-                minValue = 2; maxValue = 30; value = r.checkpointInterval
-                onValueChanged = { v -> cpLabel.text = "Checkpoint every: $v videos" }
-                onValueFinalized = { v -> update { it.copy(reelBlocker = it.reelBlocker.copy(checkpointInterval = v)) } }
-            })
-        }
+        dispCard.addView(cpContainer)
         host.addView(dispCard)
 
         // 4. Counter text card (dotted sliders + color swatch)
@@ -712,7 +786,7 @@ class SettingsReducersUi(
         val sizeLabel = sliderLabel("Text size: ${r.counterTextSizeSp}sp")
         txtCard.addView(sizeLabel)
         txtCard.addView(DottedSliderView(context).apply {
-            minValue = 16; maxValue = 96; value = r.counterTextSizeSp
+            minValue = 24; maxValue = 120; stepSize = 4; value = r.counterTextSizeSp.coerceIn(24, 120)
             onValueChanged = { v -> sizeLabel.text = "Text size: ${v}sp" }
             onValueFinalized = { v -> update { it.copy(reelBlocker = it.reelBlocker.copy(counterTextSizeSp = v)) } }
         })
@@ -720,7 +794,7 @@ class SettingsReducersUi(
         val txtOpLabel = sliderLabel("Text opacity: ${r.counterTextOpacity}%")
         txtCard.addView(txtOpLabel)
         txtCard.addView(DottedSliderView(context).apply {
-            minValue = 10; maxValue = 100; value = r.counterTextOpacity
+            minValue = 0; maxValue = 100; value = r.counterTextOpacity.coerceIn(0, 100)
             onValueChanged = { v -> txtOpLabel.text = "Text opacity: $v%" }
             onValueFinalized = { v -> update { it.copy(reelBlocker = it.reelBlocker.copy(counterTextOpacity = v)) } }
         })
@@ -742,43 +816,185 @@ class SettingsReducersUi(
         val bgOpLabel = sliderLabel("Background opacity: ${r.counterBgOpacity}%")
         bgCard.addView(bgOpLabel)
         bgCard.addView(DottedSliderView(context).apply {
-            minValue = 0; maxValue = 100; value = r.counterBgOpacity
+            minValue = 0; maxValue = 100; value = r.counterBgOpacity.coerceIn(0, 100)
             onValueChanged = { v -> bgOpLabel.text = "Background opacity: $v%" }
             onValueFinalized = { v -> update { it.copy(reelBlocker = it.reelBlocker.copy(counterBgOpacity = v)) } }
         })
         host.addView(bgCard)
 
-        // 6. Counter position card
+        // 6. Counter position card (Curbox live drag-to-position overlay)
         val posCard = groupCard().apply { setPadding(dp(20), dp(18), dp(20), dp(18)) }
         posCard.addView(cardSectionHeading("Counter position"))
-        val posLabel = when (r.counterPosition) {
-            "top_left" -> "Top Left"
-            "top_center" -> "Top Center"
-            "center" -> "Center"
-            "bottom_center" -> "Bottom Center"
-            else -> "Top Right"
-        }
+        val posX = Math.round(r.counterPositionX * 100)
+        val posY = Math.round(r.counterPositionY * 100)
         posCard.addView(TextView(context).apply {
-            text = "Current placement: $posLabel. Choose where the counter appears."
+            text = "Current placement: $posX% across, $posY% down. Drag the counter where you want it to appear."
             setTextColor(fgMuted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
         })
         posCard.addView(pillButton("Set counter position") {
-            val opts = listOf(
-                "top_right" to "Top Right",
-                "top_left" to "Top Left",
-                "top_center" to "Top Center",
-                "center" to "Center",
-                "bottom_center" to "Bottom Center",
-            )
-            val checked = opts.indexOfFirst { it.first == r.counterPosition }.coerceAtLeast(0)
-            MonoUi.showChoiceSheet(context, "Counter position", opts.map { it.second }, checked) { i ->
-                update { it.copy(reelBlocker = it.reelBlocker.copy(counterPosition = opts[i].first)) }
+            val cur = ReducerStore.get(context).reelBlocker
+            showPositionDragOverlay(
+                initialX = cur.counterPositionX,
+                initialY = cur.counterPositionY,
+                hintText = "Drag the counter to where you want it to appear.",
+                buildWidget = { ReducerEngine.buildReelCounterView(context, cur, 42).first },
+            ) { x, y ->
+                update { it.copy(reelBlocker = it.reelBlocker.copy(counterPositionX = x, counterPositionY = y)) }
                 renderReelCounterPage(host)
             }
         })
         host.addView(posCard)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showPositionDragOverlay(
+        initialX: Float,
+        initialY: Float,
+        hintText: String,
+        buildWidget: () -> View,
+        onPositionSaved: (Float, Float) -> Unit,
+    ) {
+        if (positionScrim != null) return
+        val decorView = activity.window.decorView as FrameLayout
+        val (screenW, screenH) = ReducerEngine.overlayScreenSize(context)
+        val insets = ViewCompat.getRootWindowInsets(decorView)
+            ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val topInset = insets?.top ?: 0
+        val bottomInset = insets?.bottom ?: 0
+        val enterEase = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+        val exitEase = PathInterpolator(0.3f, 0f, 1f, 1f)
+
+        val scrim = FrameLayout(context).apply {
+            layoutParams = ViewGroup.LayoutParams(-1, -1)
+            setBackgroundColor(Color.argb(190, 0, 0, 0))
+            isFocusableInTouchMode = true
+            isClickable = true
+            alpha = if (animate) 0f else 1f
+        }
+        positionScrim = scrim
+
+        fun closeScrim() {
+            if (positionScrim !== scrim) return
+            positionScrim = null
+            scrim.animate().cancel()
+            if (animate) {
+                scrim.animate().alpha(0f).setDuration(150L).setInterpolator(exitEase)
+                    .withEndAction { if (scrim.parent === decorView) decorView.removeView(scrim) }.start()
+            } else if (scrim.parent === decorView) {
+                decorView.removeView(scrim)
+            }
+        }
+
+        scrim.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                closeScrim(); true
+            } else false
+        }
+
+        scrim.addView(TextView(context).apply {
+            text = hintText
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+        }, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = topInset + dp(28)
+        })
+
+        val widget = buildWidget()
+        scrim.addView(widget, FrameLayout.LayoutParams(-2, -2))
+
+        val decorLoc = IntArray(2)
+        widget.post {
+            decorView.getLocationOnScreen(decorLoc)
+            widget.x = (screenW * initialX - widget.width / 2f - decorLoc[0])
+                .coerceIn(0f, (scrim.width - widget.width).toFloat().coerceAtLeast(0f))
+            widget.y = (screenH * initialY - widget.height / 2f - decorLoc[1])
+                .coerceIn(0f, (scrim.height - widget.height).toFloat().coerceAtLeast(0f))
+        }
+
+        var downOffsetX = 0f
+        var downOffsetY = 0f
+        widget.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downOffsetX = event.rawX - v.x
+                    downOffsetY = event.rawY - v.y
+                    if (animate) v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(80L).start()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    v.x = (event.rawX - downOffsetX)
+                        .coerceIn(0f, (scrim.width - v.width).toFloat().coerceAtLeast(0f))
+                    v.y = (event.rawY - downOffsetY)
+                        .coerceIn(0f, (scrim.height - v.height).toFloat().coerceAtLeast(0f))
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (animate) {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
+                            .setInterpolator(enterEase).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        val actions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), 0, dp(24), 0)
+        }
+        actions.addView(TextView(context).apply {
+            text = "Cancel"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(24), 0, dp(24), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.argb(90, 255, 255, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(12) }
+            setOnClickListener { closeScrim() }
+        })
+        actions.addView(TextView(context).apply {
+            text = "OK"
+            setTextColor(Color.BLACK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(24), 0, dp(24), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.WHITE)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            setOnClickListener {
+                val loc = IntArray(2)
+                widget.getLocationOnScreen(loc)
+                if (screenW > 0 && screenH > 0) {
+                    val x = ((loc[0] + widget.width / 2f) / screenW).coerceIn(0f, 1f)
+                    val y = ((loc[1] + widget.height / 2f) / screenH).coerceIn(0f, 1f)
+                    onPositionSaved(x, y)
+                }
+                closeScrim()
+            }
+        })
+        scrim.addView(actions, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = bottomInset + dp(28)
+        })
+
+        decorView.addView(scrim)
+        scrim.requestFocus()
+        if (animate) scrim.animate().alpha(1f).setDuration(180L).setInterpolator(enterEase).start()
     }
 
     private fun renderKeywordBlockerPage(host: LinearLayout) {
@@ -851,33 +1067,228 @@ class SettingsReducersUi(
         host.addView(c)
     }
 
+    private fun renderUiHiderPage(host: LinearLayout) {
+        val h = ReducerStore.get(context).uiHider
+        host.removeAllViews()
+        host.addView(noteText("Covers distracting feeds, grids, and tabs inside supported apps using local Accessibility overlays. Nothing runs in the background for other apps."))
+        host.addView(masterToggleCard(
+            "UI Hider",
+            if (h.enabled) "Active · ${h.enabledPresetIds.size} rule(s) enabled" else "Off · requires Accessibility",
+            h.enabled,
+        ) { want ->
+            if (!want) {
+                update { it.copy(uiHider = it.uiHider.copy(enabled = false)) }
+                renderUiHiderPage(host)
+            } else {
+                requireKeys(listOf(ReducerKey.ACCESSIBILITY)) {
+                    update { it.copy(uiHider = it.uiHider.copy(enabled = true)) }
+                    renderUiHiderPage(host)
+                }
+            }
+        })
+        UiHiderEngine.PRESETS.groupBy { it.appLabel }.forEach { (appName, presets) ->
+            host.addView(groupLabel(appName))
+            val card = groupCard()
+            presets.forEachIndexed { idx, preset ->
+                if (idx > 0) card.addView(divider())
+                card.addView(toggleItem(preset.title, preset.description, preset.id in h.enabledPresetIds) { on ->
+                    if (on && !ReducerStore.get(context).uiHider.enabled) {
+                        requireKeys(listOf(ReducerKey.ACCESSIBILITY)) {
+                            update { cur ->
+                                cur.copy(
+                                    uiHider = cur.uiHider.copy(
+                                        enabled = true,
+                                        enabledPresetIds = cur.uiHider.enabledPresetIds + preset.id,
+                                    )
+                                )
+                            }
+                            renderUiHiderPage(host)
+                        }
+                    } else {
+                        update { cur ->
+                            val nextSet = cur.uiHider.enabledPresetIds.toMutableSet()
+                            if (on) nextSet.add(preset.id) else nextSet.remove(preset.id)
+                            cur.copy(uiHider = cur.uiHider.copy(enabledPresetIds = nextSet))
+                        }
+                        renderUiHiderPage(host)
+                    }
+                })
+            }
+            host.addView(card)
+        }
+    }
+
     private fun renderMindfulMessagesPage(host: LinearLayout) {
         val m = ReducerStore.get(context).mindfulMessage
         host.removeAllViews()
-        host.addView(masterToggleCard("Show mindful messages", "Needs Accessibility + Overlay", m.enabled) { want ->
-            if (!want) { update { it.copy(mindfulMessage = it.mindfulMessage.copy(enabled = false)) }; renderMindfulMessagesPage(host) }
-            else requireKeys(listOf(ReducerKey.ACCESSIBILITY, ReducerKey.OVERLAY)) { update { it.copy(mindfulMessage = it.mindfulMessage.copy(enabled = true)) }; renderMindfulMessagesPage(host) }
-        })
-        host.addView(groupLabel("Preview"))
-        host.addView(TextView(context).apply {
-            text = m.template.replace("{app}", "Instagram").replace("{time_today}", "24m").replace("{reels_today}", ReducerStore.getTodayReelCount(context).toString())
-            setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); gravity = Gravity.CENTER
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(Color.argb(230, 18, 20, 24)); setStroke(dp(1), Color.argb(60, 255, 255, 255)) }
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        })
-        host.addView(groupLabel("Customization"))
-        val c = groupCard()
-        c.addView(settingItem("Selected apps", "${m.packages.size} apps") {
-            showAppPicker("Mindful message apps", m.packages) { pkgs -> update { it.copy(mindfulMessage = it.mindfulMessage.copy(packages = pkgs)) }; renderMindfulMessagesPage(host) }
-        })
-        c.addView(divider())
-        c.addView(settingItem("Message template", m.template) {
-            showTextDialog("Variables: {app}, {time_today}, {reels_today}", m.template, false) { tpl ->
-                if (tpl.isNotBlank()) update { it.copy(mindfulMessage = it.mindfulMessage.copy(template = tpl.trim())) }; renderMindfulMessagesPage(host)
+        host.addView(masterToggleCard("Show mindful messages", "Requires Accessibility — floats cleanly over apps", m.enabled) { want ->
+            if (!want) {
+                update { it.copy(mindfulMessage = it.mindfulMessage.copy(enabled = false)) }
+                renderMindfulMessagesPage(host)
+            } else {
+                requireKeys(listOf(ReducerKey.ACCESSIBILITY)) {
+                    update { it.copy(mindfulMessage = it.mindfulMessage.copy(enabled = true)) }
+                    renderMindfulMessagesPage(host)
+                }
             }
         })
-        host.addView(c)
+
+        fun sampleText(cfg: MindfulMessageConfig): String = MindfulMessageFormatter.format(
+            template = cfg.template,
+            appName = "Instagram",
+            appUsageTodayMs = 24 * 60_000L,
+            screenTimeTodayMs = 134 * 60_000L,
+            liveSessionMs = 78_000L,
+            reelsToday = ReducerStore.getTodayReelCount(context),
+        )
+
+        host.addView(groupLabel("Preview"))
+        val previewBox = FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(ColorUtils.blendARGB(theme.card, fg, 0.10f))
+                setStroke(1, theme.border)
+            }
+            setPadding(dp(16), dp(20), dp(16), dp(20))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+        }
+        val (previewContainer, previewText) = ReducerEngine.buildMindfulMessageView(context, m, sampleText(m))
+        previewBox.addView(previewContainer, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        host.addView(previewBox)
+
+        fun refreshPreview(cfg: MindfulMessageConfig) {
+            ReducerEngine.applyMindfulStyle(previewContainer, previewText, cfg)
+        }
+
+        host.addView(groupLabel("Content"))
+        val contentCard = groupCard()
+        contentCard.addView(settingItem("Selected apps", "${m.packages.size} apps") {
+            showAppPicker("Mindful message apps", m.packages) { pkgs ->
+                update { it.copy(mindfulMessage = it.mindfulMessage.copy(packages = pkgs)) }
+                renderMindfulMessagesPage(host)
+            }
+        })
+        contentCard.addView(divider())
+        contentCard.addView(settingItem("Message template", m.template.replace('\n', ' ')) {
+            showTextDialog("Edit message template", m.template, multiline = true) { tpl ->
+                if (tpl.isNotBlank()) update { it.copy(mindfulMessage = it.mindfulMessage.copy(template = tpl.trim())) }
+                renderMindfulMessagesPage(host)
+            }
+        })
+        contentCard.addView(divider())
+        contentCard.addView(settingItem("Add live info", "Insert usage, screen time, session timer or reels") {
+            val labels = MindfulMessageFormatter.TOKENS.map { "${it.label}  (${it.sample})" }
+            MonoUi.showChoiceSheet(context, "Insert live info", labels, -1) { idx ->
+                val tok = MindfulMessageFormatter.TOKENS[idx].token
+                update { it.copy(mindfulMessage = it.mindfulMessage.copy(template = "${it.mindfulMessage.template} $tok".trim())) }
+                renderMindfulMessagesPage(host)
+            }
+        })
+        host.addView(contentCard)
+
+        // Collapsible Appearance card (matches Curbox MindfulMessagesFragment look drawer)
+        val lookCard = groupCard().apply { setPadding(dp(20), dp(16), dp(20), dp(16)) }
+        val lookBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (mindfulLookExpanded) View.VISIBLE else View.GONE
+            alpha = if (mindfulLookExpanded) 1f else 0f
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+        }
+        val chevron = ImageView(context).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(fgMuted))
+            rotation = if (mindfulLookExpanded) 90f else 0f
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+        }
+        val lookHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(40)
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                mindfulLookExpanded = !mindfulLookExpanded
+                if (animate) TransitionManager.beginDelayedTransition(host, AutoTransition().setDuration(200L))
+                lookBody.visibility = if (mindfulLookExpanded) View.VISIBLE else View.GONE
+                lookBody.alpha = if (mindfulLookExpanded) 1f else 0f
+                chevron.animate().rotation(if (mindfulLookExpanded) 90f else 0f).setDuration(if (animate) 200L else 0L).start()
+            }
+            addView(TextView(context).apply {
+                text = "Appearance"
+                setTextColor(fg); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(chevron)
+        }
+        lookCard.addView(lookHeader)
+
+        val sizeLabel = sliderLabel("Text size: ${m.textSizeSp}sp")
+        lookBody.addView(sizeLabel)
+        lookBody.addView(DottedSliderView(context).apply {
+            minValue = 8; maxValue = 28; value = m.textSizeSp.coerceIn(8, 28)
+            onValueChanged = { v ->
+                sizeLabel.text = "Text size: ${v}sp"
+                refreshPreview(ReducerStore.get(context).mindfulMessage.copy(textSizeSp = v))
+            }
+            onValueFinalized = { v -> update { it.copy(mindfulMessage = it.mindfulMessage.copy(textSizeSp = v)) } }
+        })
+        lookBody.addView(innerCardDivider())
+        val txtOpLabel = sliderLabel("Text opacity: ${m.textOpacity}%")
+        lookBody.addView(txtOpLabel)
+        lookBody.addView(DottedSliderView(context).apply {
+            minValue = 0; maxValue = 100; value = m.textOpacity.coerceIn(0, 100)
+            onValueChanged = { v ->
+                txtOpLabel.text = "Text opacity: $v%"
+                refreshPreview(ReducerStore.get(context).mindfulMessage.copy(textOpacity = v))
+            }
+            onValueFinalized = { v -> update { it.copy(mindfulMessage = it.mindfulMessage.copy(textOpacity = v)) } }
+        })
+        lookBody.addView(innerCardDivider())
+        lookBody.addView(colorSwatchRow("Text color", m.textColor) { hex ->
+            update { it.copy(mindfulMessage = it.mindfulMessage.copy(textColor = hex)) }
+            renderMindfulMessagesPage(host)
+        })
+        lookBody.addView(innerCardDivider())
+        lookBody.addView(colorSwatchRow("Background color", m.bgColor) { hex ->
+            update { it.copy(mindfulMessage = it.mindfulMessage.copy(bgColor = hex)) }
+            renderMindfulMessagesPage(host)
+        })
+        lookBody.addView(innerCardDivider())
+        val bgOpLabel = sliderLabel("Background opacity: ${m.bgOpacity}%")
+        lookBody.addView(bgOpLabel)
+        lookBody.addView(DottedSliderView(context).apply {
+            minValue = 0; maxValue = 100; value = m.bgOpacity.coerceIn(0, 100)
+            onValueChanged = { v ->
+                bgOpLabel.text = "Background opacity: $v%"
+                refreshPreview(ReducerStore.get(context).mindfulMessage.copy(bgOpacity = v))
+            }
+            onValueFinalized = { v -> update { it.copy(mindfulMessage = it.mindfulMessage.copy(bgOpacity = v)) } }
+        })
+        lookCard.addView(lookBody)
+        host.addView(lookCard)
+
+        val posCard = groupCard().apply { setPadding(dp(20), dp(18), dp(20), dp(18)) }
+        posCard.addView(cardSectionHeading("Message position"))
+        val px = Math.round(m.positionX * 100)
+        val py = Math.round(m.positionY * 100)
+        posCard.addView(TextView(context).apply {
+            text = "Current placement: $px% across, $py% down. Drag the message where you want it to appear."
+            setTextColor(fgMuted); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) }
+        })
+        posCard.addView(pillButton("Set message position") {
+            val cur = ReducerStore.get(context).mindfulMessage
+            showPositionDragOverlay(
+                initialX = cur.positionX,
+                initialY = cur.positionY,
+                hintText = "Drag the message to where you want it to appear.",
+                buildWidget = { ReducerEngine.buildMindfulMessageView(context, cur, sampleText(cur)).first },
+            ) { x, y ->
+                update { it.copy(mindfulMessage = it.mindfulMessage.copy(positionX = x, positionY = y)) }
+                renderMindfulMessagesPage(host)
+            }
+        })
+        host.addView(posCard)
     }
 
     private fun renderScheduledNotifsPage(host: LinearLayout) {
@@ -1186,6 +1597,33 @@ class SettingsReducersUi(
             false
         }
     }
+
+    /** Subtle circular "?" icon matching active Wada palette with comfortable touch target. */
+    private fun helpCircleButton(description: String, onClick: () -> Unit): FrameLayout =
+        FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(48))
+            isClickable = true
+            isFocusable = true
+            contentDescription = description
+            val out = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, out, true)
+            setBackgroundResource(out.resourceId)
+            addView(TextView(context).apply {
+                text = "?"
+                setTextColor(fgMuted)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(ColorUtils.setAlphaComponent(fg, if (isDark) 16 else 11))
+                    setStroke(dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(fgMuted, 95))
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+            })
+            setOnClickListener { onClick() }
+        }
 
     private fun reducerCard(
         iconRes: Int,

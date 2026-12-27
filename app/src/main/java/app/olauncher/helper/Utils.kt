@@ -62,9 +62,11 @@ suspend fun getAppsList(
                 context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
             val collator = Collator.getInstance()
 
+            val now = System.currentTimeMillis()
             // Catch errors per profile and per app, so one bad entry doesn't empty the whole list
             for (profile in userManager.userProfiles) {
                 if (isPrivateSpaceProfile(context, profile)) continue
+                val profileStr = profile.toString()
                 val activityList = try {
                     launcherApps.getActivityList(null, profile)
                 } catch (e: Exception) {
@@ -73,30 +75,23 @@ suspend fun getAppsList(
                 }
                 for (app in activityList) {
                     try {
-                        val appLabelShown = prefs.getAppRenameLabel(app.applicationInfo.packageName)
+                        val pkgName = app.applicationInfo.packageName
+                        if (pkgName == BuildConfig.APPLICATION_ID) continue
+                        val appLabelShown = prefs.getAppRenameLabel(pkgName)
                             .ifBlank { app.label.toString() }
                         val appModel = AppModel.App(
                             appLabel = appLabelShown,
                             key = collator.getCollationKey(appLabelShown),
-                            appPackage = app.applicationInfo.packageName,
+                            appPackage = pkgName,
                             activityClassName = app.componentName.className,
-                            isNew = (System.currentTimeMillis() - app.firstInstallTime) < Constants.ONE_HOUR_IN_MILLIS,
+                            isNew = (now - app.firstInstallTime) < Constants.ONE_HOUR_IN_MILLIS,
                             user = profile
                         )
 
-                        // if the current app is not OLauncher
-                        if (app.applicationInfo.packageName != BuildConfig.APPLICATION_ID) {
-                            // is this a hidden app?
-                            if (hiddenApps.contains(app.applicationInfo.packageName + "|" + profile.toString())) {
-                                if (includeHiddenApps) {
-                                    appList.add(appModel)
-                                }
-                            } else {
-                                // this is a regular app
-                                if (includeRegularApps) {
-                                    appList.add(appModel)
-                                }
-                            }
+                        if (hiddenApps.contains("$pkgName|$profileStr")) {
+                            if (includeHiddenApps) appList.add(appModel)
+                        } else if (includeRegularApps) {
+                            appList.add(appModel)
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -114,7 +109,8 @@ suspend fun getAppsList(
                 appList.addAll(pinned)
             }
 
-            appList.sortWith(compareBy(collator) { it.appLabel })
+            // Reuse precomputed CollationKeys instead of re-collating strings on every comparison.
+            appList.sortWith(compareBy(nullsLast()) { it.key })
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -237,7 +233,8 @@ suspend fun getPrivateSpaceApps(
                     )
                 )
             }
-            appList.sortWith(compareBy(collator) { it.appLabel })
+            // Reuse precomputed CollationKeys instead of re-collating strings on every comparison.
+            appList.sortWith(compareBy(nullsLast()) { it.key })
         } catch (e: Exception) {
             e.printStackTrace()
         }

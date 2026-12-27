@@ -63,6 +63,7 @@ class AppDrawerFragment : BaseFragment() {
     private var currentAppList: List<AppModel>? = null
     private var privateSpaceRows: List<AppModel> = emptyList()
     private var drawerClosing = false
+    private var lastAppliedThemeId: String? = null
 
     private val viewModel: MainViewModel by activityViewModels()
     private var _binding: FragmentAppDrawerBinding? = null
@@ -79,6 +80,7 @@ class AppDrawerFragment : BaseFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        lastAppliedThemeId = null
         prefs = Prefs(requireContext())
         animateMotion = !requireContext().isEinkDisplay() && !requireContext().isSystemAnimationsDisabled()
         arguments?.let {
@@ -88,9 +90,9 @@ class AppDrawerFragment : BaseFragment() {
 
         applyWindowInsets()
         initViews()
-        applyWadaTheme()
         initSearch()
         initAdapter()
+        applyWadaTheme()
         initAlphabetWave()
         if (flag == Constants.FLAG_HIDDEN_APPS) {
             viewModel.getHiddenApps()
@@ -158,6 +160,9 @@ class AppDrawerFragment : BaseFragment() {
         val b = _binding ?: return
         val ctx = requireContext()
         val t = WadaTheme.active(ctx)
+        if (lastAppliedThemeId == t.id) return
+        lastAppliedThemeId = t.id
+        adapter.updateTheme(t)
         val d = resources.displayMetrics.density
         b.drawerRoot.setBackgroundColor(t.bg)
         b.topScrim.background = GradientDrawable(
@@ -268,7 +273,7 @@ class AppDrawerFragment : BaseFragment() {
                     return@AppDrawerAdapter
                 }
                 adapter.appFilteredList.removeAt(position)
-                adapter.notifyItemRemoved(position)
+                adapter.submitList(adapter.appFilteredList.toList())
                 adapter.appsList.remove(appModel)
 
                 val newSet = mutableSetOf<String>()
@@ -316,6 +321,9 @@ class AppDrawerFragment : BaseFragment() {
         linearLayoutManager = LinearLayoutManager(requireContext())
         binding.recyclerView.layoutManager = linearLayoutManager
         binding.recyclerView.adapter = adapter
+        binding.recyclerView.setHasFixedSize(true)
+        binding.recyclerView.setItemViewCacheSize(24)
+        binding.recyclerView.recycledViewPool.setMaxRecycledViews(AppDrawerAdapter.VIEW_TYPE_APP, 30)
         binding.recyclerView.addOnItemTouchListener(createPullDownToCloseListener())
         binding.recyclerView.addOnScrollListener(getRecyclerViewOnScrollListener())
         binding.recyclerView.itemAnimator = null

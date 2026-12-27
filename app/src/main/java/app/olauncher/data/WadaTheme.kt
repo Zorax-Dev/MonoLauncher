@@ -18,23 +18,35 @@ data class PaletteTheme(
     val accentHex: String,
     val cardHexOverride: String? = null,
 ) {
-    val bg: Int get() = Color.parseColor(bgHex)
-    val fg: Int get() = Color.parseColor(fgHex)
-    val accent: Int get() = Color.parseColor(accentHex)
-    val card: Int
-        get() = cardHexOverride?.let(Color::parseColor)
-            ?: ColorUtils.blendARGB(bg, if (isDark) Color.WHITE else Color.BLACK, if (isDark) 0.055f else 0.04f)
-    val sheetSurface: Int
-        get() = ColorUtils.blendARGB(bg, if (isDark) Color.WHITE else Color.BLACK, if (isDark) 0.04f else 0.015f)
-    val fgMuted: Int get() = ColorUtils.blendARGB(bg, fg, 0.66f)
-    val border: Int get() = ColorUtils.setAlphaComponent(fg, if (isDark) 34 else 28)
-    val inverse: Int get() = bg
-    val badgeStrong: Int get() = accent
-    val badgeStrongIcon: Int
-        get() = if (ColorUtils.calculateLuminance(accent) > 0.42) Color.parseColor("#FF151513")
+    val bg: Int by lazy { Color.parseColor(bgHex) }
+    val fg: Int by lazy { Color.parseColor(fgHex) }
+    val accent: Int by lazy { Color.parseColor(accentHex) }
+    val card: Int by lazy {
+        cardHexOverride?.let(Color::parseColor)
+            ?: ColorUtils.blendARGB(bg, if (isDark) Color.WHITE else Color.BLACK, if (isDark) 0.05f else 0.035f)
+    }
+    val sheetSurface: Int by lazy {
+        ColorUtils.blendARGB(bg, Color.WHITE, if (isDark) 0.06f else 0.45f)
+    }
+    // Calm muted ink tuned dynamically per plate to hit >= 4.5:1 WCAG AA wherever the plate allows.
+    val fgMuted: Int by lazy {
+        var step = 72
+        var chosen = ColorUtils.blendARGB(card, fg, step / 100f)
+        while (step < 90 && ColorUtils.calculateContrast(card, chosen) < 4.5) {
+            step += 2
+            chosen = ColorUtils.blendARGB(card, fg, step / 100f)
+        }
+        chosen
+    }
+    val border: Int by lazy { ColorUtils.setAlphaComponent(fg, if (isDark) 34 else 28) }
+    val inverse: Int by lazy { bg }
+    val badgeStrong: Int by lazy { accent }
+    val badgeStrongIcon: Int by lazy {
+        if (ColorUtils.calculateLuminance(accent) > 0.42) Color.parseColor("#FF151513")
         else Color.parseColor("#FFF8F6F2")
-    val badgeSubtle: Int get() = ColorUtils.blendARGB(card, fg, 0.14f)
-    val badgeSubtleIcon: Int get() = fg
+    }
+    val badgeSubtle: Int by lazy { ColorUtils.blendARGB(card, fg, 0.14f) }
+    val badgeSubtleIcon: Int by lazy { fg }
 }
 
 object WadaTheme {
@@ -145,7 +157,9 @@ object WadaTheme {
         ),
     )
 
-    fun find(id: String): PaletteTheme? = all.firstOrNull { it.id == id }
+    private val byId: Map<String, PaletteTheme> by lazy { all.associateBy { it.id } }
+
+    fun find(id: String): PaletteTheme? = byId[id]
 
     fun active(context: Context): PaletteTheme {
         val savedId = Prefs(context).wadaThemeId

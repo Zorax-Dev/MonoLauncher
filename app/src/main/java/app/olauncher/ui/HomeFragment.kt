@@ -64,6 +64,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
+    private var lastAppliedThemeKey: String? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
@@ -72,6 +73,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        lastAppliedThemeKey = null
         prefs = Prefs(requireContext())
         viewModel = activity?.run {
             ViewModelProvider(this)[MainViewModel::class.java]
@@ -99,6 +101,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     private fun applyWadaTheme() {
         val b = _binding ?: return
         val ctx = requireContext()
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val themeKey = "${prefs.wadaThemeId}|$night"
+        if (lastAppliedThemeKey == themeKey) return
+        lastAppliedThemeKey = themeKey
         b.mainLayout.background = null
         val hasWada = prefs.wadaThemeId.isNotEmpty()
         if (hasWada) {
@@ -395,7 +401,9 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             val labels = withContext(Dispatchers.IO) {
                 (1..count).map { position -> homeAppLabel(context, position) }
             }
-            labels.forEachIndexed { index, label -> slots[index].text = label }
+            labels.forEachIndexed { index, label ->
+                if (slots[index].text.toString() != label) slots[index].text = label
+            }
         }
     }
 

@@ -24,6 +24,7 @@ class DottedSliderView @JvmOverloads constructor(
 
     var minValue: Int = 0
     var maxValue: Int = 100
+    var stepSize: Int = 1
     var value: Int = 0
         set(v) {
             val clamped = v.coerceIn(minValue, maxValue)
@@ -124,7 +125,10 @@ class DottedSliderView @JvmOverloads constructor(
         val padX = thumbW * 0.5f + 2f * d
         val usableW = (width - padX * 2f).coerceAtLeast(1f)
         val frac = ((event.x - padX) / usableW).coerceIn(0f, 1f)
-        val next = minValue + Math.round(frac * (maxValue - minValue))
+        val raw = minValue + Math.round(frac * (maxValue - minValue))
+        val step = stepSize.coerceAtLeast(1)
+        val next = (minValue + Math.round((raw - minValue).toFloat() / step) * step)
+            .coerceIn(minValue, maxValue)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)

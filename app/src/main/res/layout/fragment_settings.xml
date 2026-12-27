@@ -7,18 +7,10 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_settings_backdrop">
 
-    <ScrollView
-        android:id="@+id/scrollView"
+    <FrameLayout
+        android:id="@+id/pageHost"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:overScrollMode="never"
-        android:scrollbars="none">
-
-        <FrameLayout
-            android:id="@+id/pageHost"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
+        android:layout_height="match_parent">
 
             <!-- ROOT HUB: Unified Reducers-style individual rounded cards + icon badges -->
             <LinearLayout
@@ -590,19 +582,51 @@
                 android:paddingBottom="48dp"
                 android:visibility="gone">
 
-                <TextView
-                    android:id="@+id/detailHeaderTitle"
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:paddingBottom="20dp"
-                    android:textColor="?attr/primaryColor"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    android:minHeight="48dp"
+                    android:paddingBottom="12dp">
+
+                    <TextView
+                        android:id="@+id/detailHeaderTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:ellipsize="end"
+                        android:fontFamily="sans-serif"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:paddingHorizontal="44dp"
+                        android:textColor="?attr/primaryColor"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <FrameLayout
+                        android:id="@+id/detailHelpBtn"
+                        android:layout_width="40dp"
+                        android:layout_height="44dp"
+                        android:layout_gravity="end|center_vertical"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:clickable="true"
+                        android:contentDescription="Category guide"
+                        android:focusable="true"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/detailHelpGlyph"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:layout_gravity="center"
+                            android:fontFamily="sans-serif"
+                            android:gravity="center"
+                            android:includeFontPadding="false"
+                            android:text="\?"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </FrameLayout>
+                </FrameLayout>
 
                 <LinearLayout
                     android:id="@+id/detailContent"
@@ -1266,7 +1290,6 @@
                     android:textSize="16sp"
                     android:textStyle="bold" />
             </LinearLayout>
-        </FrameLayout>
-    </ScrollView>
+    </FrameLayout>
 
 </FrameLayout>

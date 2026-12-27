@@ -8,7 +8,13 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -38,6 +44,9 @@ object MonoUi {
 
     fun surface(context: Context): Int = WadaTheme.active(context).sheetSurface
 
+    /** Solid opaque matte-paper surface from the active Wada plate (zero ghost bleed-through). */
+    fun paperSurface(context: Context): Int = WadaTheme.active(context).sheetSurface
+
     fun cardBg(context: Context): Int = WadaTheme.active(context).card
 
     fun border(context: Context): Int = WadaTheme.active(context).border
@@ -65,34 +74,54 @@ object MonoUi {
     }
 
     /** Creates a rounded BottomSheetDialog with transparent backdrop so corners never show white triangles. */
-    fun createSheet(context: Context, title: String, content: (LinearLayout, BottomSheetDialog) -> Unit): BottomSheetDialog {
+    fun createSheet(context: Context, title: String, content: (LinearLayout, BottomSheetDialog) -> Unit): BottomSheetDialog =
+        createSheet(context, title, eyebrow = "", content = content)
+
+    fun createSheet(context: Context, title: String, eyebrow: String, content: (LinearLayout, BottomSheetDialog) -> Unit): BottomSheetDialog {
         val sheet = BottomSheetDialog(context)
-        val bgColor = surface(context)
+        val t = WadaTheme.active(context)
+        val bgColor = paperSurface(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                val r = dp(context, 26).toFloat()
+                val r = dp(context, 28).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 setColor(bgColor)
+                setStroke(
+                    dp(context, 1).coerceAtLeast(1),
+                    ColorUtils.setAlphaComponent(t.fg, if (t.isDark) 42 else 28),
+                )
             }
             setPadding(0, dp(context, 10), 0, dp(context, 24))
             // Drag handle
             addView(View(context).apply {
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 2).toFloat()
-                    setColor(ColorUtils.setAlphaComponent(fgMuted(context), 110))
+                    setColor(ColorUtils.setAlphaComponent(fgMuted(context), 120))
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 4)).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dp(context, 12)
+                    bottomMargin = dp(context, 14)
                 }
             })
+            if (eyebrow.isNotBlank()) {
+                addView(TextView(context).apply {
+                    text = eyebrow.uppercase()
+                    setTextColor(ColorUtils.setAlphaComponent(t.fgMuted, 224))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    letterSpacing = 0.12f
+                    includeFontPadding = false
+                    setPadding(dp(context, 24), dp(context, 2), dp(context, 24), dp(context, 2))
+                })
+            }
             addView(TextView(context).apply {
                 text = title
                 setTextColor(fg(context))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
                 typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                setPadding(dp(context, 24), dp(context, 4), dp(context, 24), dp(context, 12))
+                letterSpacing = -0.02f
+                setPadding(dp(context, 24), dp(context, 2), dp(context, 24), dp(context, 12))
             })
         }
         content(root, sheet)
@@ -100,6 +129,8 @@ object MonoUi {
         sheet.setOnShowListener {
             sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
                 ?.setBackgroundColor(Color.TRANSPARENT)
+            sheet.window?.setDimAmount(0.54f)
+            @Suppress("DEPRECATION")
             sheet.window?.navigationBarColor = bgColor
         }
         sheet.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -257,21 +288,75 @@ object MonoUi {
         }.show()
     }
 
+    data class RichSpan(val start: Int, val end: Int, val isChip: Boolean)
+    data class RichLine(val text: String, val spans: List<RichSpan>, val isBullet: Boolean)
+
+    private val RICH_TOKEN_REGEX = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`")
+
+    /** Pure parser supporting **bold highlight**, `tonal chip`, and leading "• " bullets. */
+    fun parseRichLines(raw: String): List<RichLine> = raw.split('\n').map { orig ->
+        val isBullet = orig.startsWith("• ")
+        val sb = StringBuilder(orig.length)
+        val spans = ArrayList<RichSpan>(4)
+        var cursor = 0
+        for (m in RICH_TOKEN_REGEX.findAll(orig)) {
+            if (m.range.first > cursor) sb.append(orig, cursor, m.range.first)
+            val bold = m.groups[1]?.value
+            val chip = m.groups[2]?.value
+            val text = bold ?: chip ?: ""
+            val start = sb.length
+            sb.append(if (chip != null) "\u00A0$text\u00A0" else text)
+            spans.add(RichSpan(start, sb.length, isChip = chip != null))
+            cursor = m.range.last + 1
+        }
+        if (cursor < orig.length) sb.append(orig, cursor, orig.length)
+        RichLine(sb.toString(), spans, isBullet)
+    }
+
+    fun formatRichCopy(context: Context, raw: String): CharSequence {
+        val t = WadaTheme.active(context)
+        val chipBg = ColorUtils.blendARGB(paperSurface(context), t.fg, if (t.isDark) 0.14f else 0.10f)
+        val indentPx = dp(context, 14)
+        val out = SpannableStringBuilder()
+        val lines = parseRichLines(raw)
+        lines.forEachIndexed { idx, line ->
+            val lineStart = out.length
+            out.append(line.text)
+            for (s in line.spans) {
+                val a = lineStart + s.start
+                val b = lineStart + s.end
+                out.setSpan(StyleSpan(Typeface.BOLD), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(ForegroundColorSpan(t.fg), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (s.isChip) {
+                    out.setSpan(BackgroundColorSpan(chipBg), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+            if (line.isBullet) {
+                out.setSpan(LeadingMarginSpan.Standard(0, indentPx), lineStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (idx < lines.lastIndex) out.append('\n')
+        }
+        return out
+    }
+
     fun showMessageSheet(
         context: Context,
         title: String,
         body: String,
         actionLabel: String = "Okay",
         cancelLabel: String = "Close",
+        eyebrow: String = "",
         onAction: (() -> Unit)? = null,
     ) {
-        createSheet(context, title) { root, sheet ->
+        val t = WadaTheme.active(context)
+        val bodyInk = ColorUtils.blendARGB(paperSurface(context), t.fg, 0.92f)
+        createSheet(context, title, eyebrow = eyebrow) { root, sheet ->
             root.addView(TextView(context).apply {
-                text = body
-                setTextColor(fgMuted(context))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                setLineSpacing(dp(context, 4).toFloat(), 1f)
-                setPadding(dp(context, 24), dp(context, 4), dp(context, 24), dp(context, 20))
+                text = formatRichCopy(context, body)
+                setTextColor(bodyInk)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setLineSpacing(dp(context, 5).toFloat(), 1f)
+                setPadding(dp(context, 24), dp(context, 2), dp(context, 24), dp(context, 22))
             })
             root.addView(sheetActions(context, if (onAction != null) cancelLabel else null, actionLabel,
                 onCancel = { sheet.dismiss() },

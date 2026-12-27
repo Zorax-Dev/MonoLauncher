@@ -85,6 +85,17 @@ class SettingsUsageUi(
     private var cachedWeekDays: List<RichDayUsage> = emptyList()
     private val iconCache = HashMap<String, Drawable>()
     private lateinit var bodyContainer: LinearLayout
+    private var lastRenderedThemeId: String? = null
+    private var lastRenderedGranted: Boolean? = null
+    private var cachedHeroRefs: HeroRefs? = null
+
+    private class HeroRefs(
+        val dateLabelView: TextView,
+        val totalView: TextView,
+        val chartView: UsageBarChartView,
+        val weekRangeTv: TextView,
+        val nextBtn: View,
+    )
 
     private val theme get() = app.olauncher.data.WadaTheme.active(context)
     private val isDark get() = theme.isDark
@@ -97,6 +108,20 @@ class SettingsUsageUi(
 
     fun onShown() {
         val state = ReducerStore.get(context)
+        val granted = ReducerPermissions.isGranted(context, ReducerKey.USAGE)
+        val curThemeId = theme.id
+        if (container.childCount > 0 &&
+            lastRenderedThemeId == curThemeId &&
+            lastRenderedGranted == granted
+        ) {
+            val refs = cachedHeroRefs
+            if (granted && refs != null) {
+                artView?.setMotion(parseMotion(state.usageArtMotion))
+                loadWeek(refs.dateLabelView, refs.totalView, refs.chartView, refs.weekRangeTv, refs.nextBtn, bodyContainer)
+                scheduleAutoCycleIfAutoMode()
+            }
+            return
+        }
         val picked = DotArt.find(state.usageArtId)
         currentArt = picked ?: DotArt.entries.filter { it != currentArt }.random()
         render()
@@ -110,7 +135,11 @@ class SettingsUsageUi(
 
     fun render() {
         container.removeAllViews()
-        if (!ReducerPermissions.isGranted(context, ReducerKey.USAGE)) {
+        val granted = ReducerPermissions.isGranted(context, ReducerKey.USAGE)
+        lastRenderedThemeId = theme.id
+        lastRenderedGranted = granted
+        cachedHeroRefs = null
+        if (!granted) {
             val wrap = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(hPad, dp(24), hPad, dp(24))
@@ -174,7 +203,9 @@ class SettingsUsageUi(
             letterSpacing = 0.08f
         }
         val totalView = TextView(context).apply {
-            text = "—"
+            val cached = cachedWeekDays.getOrNull(selectedDayInWeek)
+            text = if (cached != null) UsageFormatter.formatDuration(cached.totalMs) else "0m"
+            alpha = if (cached != null) 1f else 0.3f
             setTextColor(fg)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 52f)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
@@ -261,6 +292,7 @@ class SettingsUsageUi(
         scheduleAutoCycleIfAutoMode()
 
         if (selectedDayInWeek < 0) selectedDayInWeek = todayWeekdayIndex()
+        cachedHeroRefs = HeroRefs(dateLabelView, totalView, chartView, weekRangeTv, nextBtn)
         loadWeek(dateLabelView, totalView, chartView, weekRangeTv, nextBtn, bodyHost)
     }
 
@@ -348,6 +380,9 @@ class SettingsUsageUi(
         val day = days[idx]
         dateLabelView.text = if (day.dayOffset == 0) "TOTAL TODAY" else day.headerLabel.uppercase(Locale.US)
         totalView.text = UsageFormatter.formatDuration(day.totalMs)
+        if (totalView.alpha < 1f) {
+            totalView.animate().alpha(1f).setDuration(180L).setInterpolator(DecelerateInterpolator()).start()
+        }
         bodyHost.removeAllViews()
 
         // Transparent framed summary strip with ultra-thin hairline border matching the calm aesthetic

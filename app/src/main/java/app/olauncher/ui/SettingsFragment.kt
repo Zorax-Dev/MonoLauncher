@@ -17,7 +17,6 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
-import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
@@ -58,7 +57,6 @@ import app.olauncher.helper.isSystemAnimationsDisabled
 import app.olauncher.helper.isTablet
 import app.olauncher.helper.openAppInfo
 import app.olauncher.helper.setPlainWallpaper
-import app.olauncher.helper.showPopupMenu
 import app.olauncher.helper.showStatusBar
 import app.olauncher.helper.showToast
 import app.olauncher.listener.DeviceAdmin
@@ -79,6 +77,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     private val binding get() = _binding!!
     private var dialog: OlDialog? = null
     private var currentPage: View? = null
+    private val pageScrolls = HashMap<View, ScrollView>(8)
     private var animateMotion = true
     private var subPageBackCallback: OnBackPressedCallback? = null
     private var reducersUi: SettingsReducersUi? = null
@@ -117,7 +116,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         componentName = ComponentName(requireContext(), DeviceAdmin::class.java)
         checkAdminPermission()
 
-        currentPage = binding.pageHub
+        wrapPagesInScrollViews()
+        currentPage = pageScrolls[binding.pageHub]
         applyWindowInsets()
         setupSubPageBack()
         reducersUi = SettingsReducersUi(
@@ -167,20 +167,20 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         populateLockSettings()
         populateScreenTimeOnOff()
         when (currentPage) {
-            binding.pageReducers -> reducersUi?.renderHub()
-            binding.pageUsage -> usageUi?.onShown()
-            binding.pageDetail -> detailStack.lastOrNull()?.second?.invoke(binding.detailContent)
+            pageScrolls[binding.pageReducers] -> reducersUi?.renderHubIfNeeded()
+            pageScrolls[binding.pageUsage] -> usageUi?.onShown()
+            pageScrolls[binding.pageDetail] -> detailStack.lastOrNull()?.second?.invoke(binding.detailContent)
         }
     }
 
     override fun onClick(view: View) {
         when (view.id) {
             R.id.catUsage -> {
-                showPage(binding.pageUsage)
                 usageUi?.onShown()
+                showPage(binding.pageUsage)
             }
             R.id.catReducers -> {
-                reducersUi?.renderHub()
+                reducersUi?.renderHubIfNeeded()
                 showPage(binding.pageReducers)
             }
             R.id.catHome -> showPage(binding.pageHome)
@@ -207,10 +207,14 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.swipeRightApp -> showAppListIfEnabled(Constants.FLAG_SET_SWIPE_RIGHT_APP)
 
             R.id.aboutOlauncher -> showDialog(requireContext().createDialog(
-                R.string.about_olauncher, R.string.okay, message = R.string.swipe_up_for_apps
+                R.string.about_olauncher, R.string.okay,
+                message = R.string.swipe_up_for_apps,
+                eyebrow = R.string.eyebrow_about,
             ))
             R.id.privacy -> showDialog(requireContext().createDialog(
-                R.string.privacy, R.string.okay, message = R.string.offline_privacy
+                R.string.privacy, R.string.okay,
+                message = R.string.offline_privacy,
+                eyebrow = R.string.eyebrow_privacy,
             ))
             R.id.wallpaper -> showThemeWallpaperDialog(prefs.appTheme)
         }
@@ -243,49 +247,116 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         return true
     }
 
+    // Give every category page its own ScrollView so transitions never teleport scroll or snap height.
+    private fun wrapPagesInScrollViews() {
+        val pages = listOf(
+            binding.pageHub, binding.pageUsage, binding.pageReducers, binding.pageDetail,
+            binding.pageHome, binding.pageAppearance, binding.pageGestures, binding.pageAdvanced,
+        )
+        pageScrolls.clear()
+        val bg = WadaTheme.active(requireContext()).bg
+        pages.forEach { page ->
+            val wasVisible = page.visibility == View.VISIBLE
+            binding.pageHost.removeView(page)
+            page.visibility = View.VISIBLE
+            val sv = ScrollView(requireContext()).apply {
+                setBackgroundColor(bg)
+                clipToPadding = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                isVerticalScrollBarEnabled = false
+                isFillViewport = false
+                visibility = if (wasVisible) View.VISIBLE else View.GONE
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+                addView(
+                    page,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            binding.pageHost.addView(sv)
+            pageScrolls[page] = sv
+        }
+    }
+
     private fun applyWindowInsets() {
         val bottomExtra = (24 * resources.displayMetrics.density).toInt()
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainActivityLayout) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            binding.scrollView.setPadding(0, sys.top, 0, sys.bottom + bottomExtra)
+            pageScrolls.values.forEach { sv -> sv.setPadding(0, sys.top, 0, sys.bottom + bottomExtra) }
             insets
         }
         ViewCompat.requestApplyInsets(binding.mainActivityLayout)
     }
 
+    private fun updateDetailHeader(title: String) {
+        binding.detailHeaderTitle.text = title
+        binding.detailHelpBtn.visibility =
+            if (reducersUi?.hasHelpFor(title) == true) View.VISIBLE else View.GONE
+    }
+
+    private fun swapDetailContent(title: String, render: (LinearLayout) -> Unit, forward: Boolean) {
+        val content = binding.detailContent
+        content.animate().cancel()
+        if (!animateMotion || currentPage !== pageScrolls[binding.pageDetail]) {
+            updateDetailHeader(title)
+            render(content)
+            pageScrolls[binding.pageDetail]?.scrollTo(0, 0)
+            content.alpha = 1f
+            content.translationX = 0f
+            return
+        }
+        val d = resources.displayMetrics.density
+        val outShift = (if (forward) -18f else 18f) * d
+        val inStart = (if (forward) 22f else -22f) * d
+        content.animate()
+            .alpha(0f)
+            .translationX(outShift)
+            .setDuration(85L)
+            .setInterpolator(exitCurve)
+            .withLayer()
+            .withEndAction {
+                if (_binding == null) return@withEndAction
+                updateDetailHeader(title)
+                render(content)
+                pageScrolls[binding.pageDetail]?.scrollTo(0, 0)
+                content.translationX = inStart
+                content.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(190L)
+                    .setInterpolator(enterCurve)
+                    .withLayer()
+                    .start()
+            }
+            .start()
+    }
+
     private fun openDetailPage(title: String, render: (LinearLayout) -> Unit) {
         detailStack.addLast(title to render)
-        binding.detailHeaderTitle.text = title
-        render(binding.detailContent)
-        if (currentPage === binding.pageDetail) {
-            binding.scrollView.scrollTo(0, 0)
-            if (animateMotion) {
-                binding.detailContent.alpha = 0f
-                binding.detailContent.translationX = 24f * resources.displayMetrics.density
-                binding.detailContent.animate().alpha(1f).translationX(0f).setDuration(240L)
-                    .setInterpolator(enterCurve).start()
-            }
+        val detailScroll = pageScrolls[binding.pageDetail]
+        if (currentPage === detailScroll) {
+            swapDetailContent(title, render, forward = true)
         } else {
+            updateDetailHeader(title)
+            render(binding.detailContent)
+            detailScroll?.scrollTo(0, 0)
             showPage(binding.pageDetail, forward = true)
         }
     }
 
     private fun navigateUpOneLevel() {
-        if (currentPage === binding.pageDetail) {
+        if (currentPage === pageScrolls[binding.pageDetail]) {
             if (detailStack.isNotEmpty()) detailStack.removeLast()
             val prev = detailStack.lastOrNull()
             if (prev != null) {
-                binding.detailHeaderTitle.text = prev.first
-                prev.second(binding.detailContent)
-                binding.scrollView.scrollTo(0, 0)
-                if (animateMotion) {
-                    binding.detailContent.alpha = 0f
-                    binding.detailContent.translationX = -20f * resources.displayMetrics.density
-                    binding.detailContent.animate().alpha(1f).translationX(0f).setDuration(200L)
-                        .setInterpolator(enterCurve).start()
-                }
+                swapDetailContent(prev.first, prev.second, forward = false)
             } else {
-                reducersUi?.renderHub()
+                reducersUi?.renderHubIfNeeded()
                 showPage(binding.pageReducers, forward = false)
             }
         } else {
@@ -302,56 +373,106 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, callback)
     }
 
-    // Smooth horizontal push/pop between the settings hub and each category page (matches setting-drawer.mp4).
-    private fun showPage(target: View, forward: Boolean = true) {
-        val outgoing = currentPage ?: binding.pageHub
+    // Opaque GPU-layered push/pop slide: zero ghost text overlap and steady 60/120fps.
+    private fun showPage(targetPage: View, forward: Boolean = true) {
+        val target = pageScrolls[targetPage] ?: return
+        val outgoing = currentPage ?: pageScrolls[binding.pageHub] ?: return
         if (outgoing === target) return
         currentPage = target
-        val isSubPage = target !== binding.pageHub
-        subPageBackCallback?.isEnabled = isSubPage
-        binding.scrollView.scrollTo(0, 0)
+        subPageBackCallback?.isEnabled = targetPage !== binding.pageHub
 
+        // Hide any stale 3rd page from rapid double-taps immediately.
+        pageScrolls.values.forEach { sv ->
+            if (sv !== outgoing && sv !== target) {
+                sv.animate().cancel()
+                sv.visibility = View.GONE
+                sv.alpha = 1f
+                sv.translationX = 0f
+                sv.isEnabled = true
+            }
+        }
+
+        val targetWasHidden = target.visibility != View.VISIBLE
         outgoing.animate().cancel()
         target.animate().cancel()
+        outgoing.isEnabled = false
+        target.isEnabled = true
 
         if (!animateMotion) {
             outgoing.visibility = View.GONE
             outgoing.alpha = 1f
             outgoing.translationX = 0f
+            outgoing.isEnabled = true
             target.visibility = View.VISIBLE
             target.alpha = 1f
             target.translationX = 0f
+            target.bringToFront()
             return
         }
 
-        val density = resources.displayMetrics.density
-        val outShift = (if (forward) -20f else 24f) * density
-        val inStart = (if (forward) 28f else -20f) * density
-        val duration = if (forward) 260L else 200L
+        val w = (binding.pageHost.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels).toFloat()
+        val parallax = -0.24f * w
 
-        outgoing.animate()
-            .alpha(0f)
-            .translationX(outShift)
-            .setDuration(120L)
-            .setInterpolator(exitCurve)
-            .withEndAction {
-                if (_binding != null && currentPage !== outgoing) {
-                    outgoing.visibility = View.GONE
-                    outgoing.translationX = 0f
-                    outgoing.alpha = 1f
+        if (forward) {
+            if (targetWasHidden) target.translationX = w
+            target.alpha = 1f
+            target.visibility = View.VISIBLE
+            target.bringToFront()
+
+            outgoing.animate()
+                .translationX(parallax)
+                .alpha(0.58f)
+                .setDuration(260L)
+                .setInterpolator(enterCurve)
+                .withLayer()
+                .withEndAction {
+                    if (_binding != null && currentPage !== outgoing) {
+                        outgoing.visibility = View.GONE
+                        outgoing.translationX = 0f
+                        outgoing.alpha = 1f
+                        outgoing.isEnabled = true
+                    }
                 }
-            }
-            .start()
+                .start()
 
-        target.alpha = 0f
-        target.translationX = inStart
-        target.visibility = View.VISIBLE
-        target.animate()
-            .alpha(1f)
-            .translationX(0f)
-            .setDuration(duration)
-            .setInterpolator(enterCurve)
-            .start()
+            target.animate()
+                .translationX(0f)
+                .setDuration(260L)
+                .setInterpolator(enterCurve)
+                .withLayer()
+                .start()
+        } else {
+            if (targetWasHidden) {
+                target.translationX = parallax
+                target.alpha = 0.58f
+                target.visibility = View.VISIBLE
+            }
+            outgoing.alpha = 1f
+            outgoing.bringToFront()
+
+            outgoing.animate()
+                .translationX(w)
+                .setDuration(220L)
+                .setInterpolator(exitCurve)
+                .withLayer()
+                .withEndAction {
+                    if (_binding != null && currentPage !== outgoing) {
+                        outgoing.visibility = View.GONE
+                        outgoing.translationX = 0f
+                        outgoing.alpha = 1f
+                        outgoing.isEnabled = true
+                    }
+                }
+                .start()
+
+            target.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(240L)
+                .setInterpolator(enterCurve)
+                .withLayer()
+                .start()
+        }
     }
 
     private fun initClickListeners() {
@@ -387,6 +508,9 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.boldFont.setOnClickListener(this)
 
         binding.privacy.setOnClickListener(this)
+        binding.detailHelpBtn.setOnClickListener {
+            detailStack.lastOrNull()?.first?.let { reducersUi?.showHelpFor(it) }
+        }
 
         binding.wallpaper.setOnLongClickListener(this)
         binding.alignment.setOnLongClickListener(this)
@@ -411,40 +535,67 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         }
     }
 
-    // Popup menus
+    // High-contrast Wada matte-paper option sheets (replaces translucent stock PopupMenu).
 
     private fun showHomeAppsNumMenu(anchor: View) {
-        anchor.showPopupMenu(
-            configure = { menu ->
-                for (num in 0..8) menu.add(Menu.NONE, num, num, num.toString())
-            }
-        ) { item -> updateHomeAppsNum(item.itemId) }
+        val options = (0..8).map(Int::toString)
+        MonoUi.showChoiceSheet(
+            context = requireContext(),
+            title = getString(R.string.apps_on_home_screen),
+            options = options,
+            selectedIdx = prefs.homeAppsNum.coerceIn(0, 8),
+        ) { idx -> updateHomeAppsNum(idx) }
     }
 
     private fun showDateTimeMenu(anchor: View) {
-        anchor.showPopupMenu(R.menu.date_time) { item ->
-            when (item.itemId) {
-                R.id.dateTimeOn -> toggleDateTime(Constants.DateTime.ON)
-                R.id.dateTimeOff -> toggleDateTime(Constants.DateTime.OFF)
-                R.id.dateOnly -> toggleDateTime(Constants.DateTime.DATE_ONLY)
+        val options = listOf(
+            getString(R.string.on),
+            getString(R.string.off),
+            getString(R.string.date_only),
+        )
+        val selected = when (prefs.dateTimeVisibility) {
+            Constants.DateTime.ON -> 0
+            Constants.DateTime.OFF -> 1
+            else -> 2
+        }
+        MonoUi.showChoiceSheet(
+            context = requireContext(),
+            title = getString(R.string.date),
+            options = options,
+            selectedIdx = selected,
+        ) { idx ->
+            when (idx) {
+                0 -> toggleDateTime(Constants.DateTime.ON)
+                1 -> toggleDateTime(Constants.DateTime.OFF)
+                else -> toggleDateTime(Constants.DateTime.DATE_ONLY)
             }
         }
     }
 
     private fun showAlignmentMenu(anchor: View) {
-        anchor.showPopupMenu(
-            R.menu.alignment,
-            configure = { menu ->
-                menu.findItem(R.id.alignmentBottom).setTitle(
-                    if (prefs.homeBottomAlignment) R.string.bottom_on else R.string.bottom_off
-                )
-            }
-        ) { item ->
-            when (item.itemId) {
-                R.id.alignmentLeft -> viewModel.updateHomeAlignment(Gravity.START)
-                R.id.alignmentCenter -> viewModel.updateHomeAlignment(Gravity.CENTER)
-                R.id.alignmentRight -> viewModel.updateHomeAlignment(Gravity.END)
-                R.id.alignmentBottom -> updateHomeBottomAlignment()
+        val options = listOf(
+            getString(R.string.left),
+            getString(R.string.center),
+            getString(R.string.right),
+            getString(if (prefs.homeBottomAlignment) R.string.bottom_on else R.string.bottom_off),
+        )
+        val selected = when (prefs.homeAlignment) {
+            Gravity.START -> 0
+            Gravity.CENTER -> 1
+            Gravity.END -> 2
+            else -> -1
+        }
+        MonoUi.showChoiceSheet(
+            context = requireContext(),
+            title = getString(R.string.home_layout_alignment),
+            options = options,
+            selectedIdx = selected,
+        ) { idx ->
+            when (idx) {
+                0 -> viewModel.updateHomeAlignment(Gravity.START)
+                1 -> viewModel.updateHomeAlignment(Gravity.CENTER)
+                2 -> viewModel.updateHomeAlignment(Gravity.END)
+                3 -> updateHomeBottomAlignment()
             }
         }
     }
@@ -536,7 +687,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         } else {
             applyWadaTheme()
             reducersUi?.renderHub()
-            if (currentPage === binding.pageUsage) usageUi?.onShown()
+            if (currentPage === pageScrolls[binding.pageUsage]) usageUi?.onShown()
         }
     }
 
@@ -545,7 +696,17 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         val t = WadaTheme.active(ctx)
         val defaultMuted = ctx.getColorFromAttr(R.attr.sectionHeaderColor)
         binding.mainActivityLayout.setBackgroundColor(t.bg)
+        pageScrolls.values.forEach { it.setBackgroundColor(t.bg) }
         binding.detailHeaderTitle.setTextColor(t.fg)
+        binding.detailHelpGlyph.setTextColor(t.fgMuted)
+        binding.detailHelpGlyph.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(t.fg, if (t.isDark) 18 else 12))
+            setStroke(
+                resources.displayMetrics.density.toInt().coerceAtLeast(1),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(t.fgMuted, 130),
+            )
+        }
         val staticPages = listOf(
             binding.pageHub, binding.pageHome, binding.pageAppearance,
             binding.pageGestures, binding.pageAdvanced,
@@ -631,10 +792,18 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
 
     private fun showTextSizeDialog() {
         var stepper: DialogTextSizeBinding? = null
-        val dialog = requireContext().createDialog(R.string.text_size, R.string.okay) { container ->
+        val fg = WadaTheme.active(requireContext()).fg
+        val dialog = requireContext().createDialog(
+            title = R.string.text_size,
+            action = R.string.okay,
+            eyebrow = R.string.eyebrow_appearance,
+        ) { container ->
             DialogTextSizeBinding.inflate(layoutInflater, container, false).also { stepper = it }.root
         }
         stepper?.apply {
+            textSizeMinus.setTextColor(fg)
+            textSizeCurrent.setTextColor(fg)
+            textSizePlus.setTextColor(fg)
             textSizeCurrent.text = formatScale(pendingOrCurrentTextSizeScale())
             textSizeMinus.setOnClickListener { adjustTextSizePreview(-0.1f, this) }
             textSizePlus.setOnClickListener { adjustTextSizePreview(0.1f, this) }
@@ -652,6 +821,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
                 action = R.string.accept,
                 message = R.string.accessibility_disclosure,
                 neutral = R.string.not_now,
+                eyebrow = R.string.eyebrow_permission,
                 onAction = { openAccessibilityService() },
             )
         )
@@ -836,6 +1006,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
                 action = if (dark) R.string.black else R.string.white,
                 message = R.string.theme_wallpaper_message,
                 neutral = R.string.keep_current,
+                eyebrow = R.string.eyebrow_appearance,
                 onNeutral = { applyTheme(appTheme) },
                 onAction = {
                     setPlainWallpaper(requireContext(), color)
@@ -941,19 +1112,15 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         dialog?.dismiss()
         dialog = null
         applyTextSizeScale()
-        binding.pageHub.animate().cancel()
-        binding.pageUsage.animate().cancel()
-        binding.pageReducers.animate().cancel()
-        binding.pageDetail.animate().cancel()
-        binding.pageHome.animate().cancel()
-        binding.pageAppearance.animate().cancel()
-        binding.pageGestures.animate().cancel()
-        binding.pageAdvanced.animate().cancel()
+        pageScrolls.values.forEach { it.animate().cancel() }
+        pageScrolls.clear()
+        binding.detailContent.animate().cancel()
         usageUi?.onHidden()
         usageUi = null
         detailStack.clear()
         subPageBackCallback?.remove()
         subPageBackCallback = null
+        reducersUi?.dismissOverlay()
         reducersUi = null
         currentPage = null
         super.onDestroyView()

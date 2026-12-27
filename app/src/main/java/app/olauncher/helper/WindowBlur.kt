@@ -12,7 +12,7 @@ import java.util.function.Consumer
 import kotlin.math.abs
 
 /** Lighter dim for dialogs while the system is blurring what's behind them */
-private const val DIM_WITH_BLUR = 0.3f
+private const val DIM_WITH_BLUR = 0.52f
 
 /**
  * Cross-window blur behind a dialog [window] on Android 12+, ramped in and out

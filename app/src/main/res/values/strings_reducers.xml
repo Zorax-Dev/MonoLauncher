@@ -18,17 +18,17 @@
     <string name="key_notif_listener">Notification access</string>
 
     <string name="perm_accessibility_title">Enable Accessibility</string>
-    <string name="perm_accessibility_msg">Needed on this device for double tap to lock and distraction reducers (app/reel/site blocking, grayscale, focus mode, and break reminders). Nothing leaves your phone.</string>
+    <string name="perm_accessibility_msg">Powers **double tap to lock** and **Distraction Reducers** — app, reel, and site blocking, grayscale, focus mode, UI Hider, and break reminders.\n\nAll processing stays **on this device**. Nothing leaves your phone.</string>
     <string name="perm_usage_title">Enable Usage Access</string>
-    <string name="perm_usage_msg">Needed to calculate your local screen time, 7-day chart, and daily app limits. All stats stay strictly on this device.</string>
+    <string name="perm_usage_msg">Reads local foreground time for your **7-day chart**, **daily app limits**, and home-screen timer.\n\nAll stats stay **strictly offline** on your device.</string>
     <string name="perm_overlay_title">Enable Display Over Other Apps</string>
-    <string name="perm_overlay_msg">Needed to show floating mindful message pills and the live reel counter above selected apps. Everything runs locally.</string>
+    <string name="perm_overlay_msg">Lets **mindful messages** and the **live reel counter** float cleanly above selected apps.\n\nEverything renders **locally** with zero network access.</string>
     <string name="perm_notifications_title">Enable Notifications</string>
-    <string name="perm_notifications_msg">Needed for Focus timer updates, mindful autopilot nudges, and scheduled notification digest alerts.</string>
+    <string name="perm_notifications_msg">Delivers **Focus timer** updates, **mindful nudges**, and **scheduled digest** alerts.\n\nGenerated locally on this device.</string>
     <string name="perm_dnd_title">Enable Do Not Disturb Access</string>
-    <string name="perm_dnd_msg">Needed so Auto DND and Focus Mode can silence interruptions during your chosen schedules. MonoLauncher only turns DND off if it turned it on.</string>
+    <string name="perm_dnd_msg">Lets **Auto DND** and **Focus Mode** silence interruptions during your chosen schedules.\n\nMonoLauncher only turns DND off if it turned it on.</string>
     <string name="perm_notif_listener_title">Enable Notification Access</string>
-    <string name="perm_notif_listener_msg">Needed for Scheduled Notifications to snooze non-urgent alerts until your next digest time. Notification contents are never read or saved.</string>
+    <string name="perm_notif_listener_msg">Allows **Scheduled Notifications** to snooze non-urgent alerts until your next digest time.\n\nNotification contents are **never read or saved**.</string>
     <string name="perm_grant_action">Grant access</string>
 
     <string name="reducer_app_blocker">App Blocker</string>
@@ -96,5 +96,11 @@
     <string name="usage_clear_logs">Clear</string>
     <string name="usage_no_data">No app usage recorded for this day.</string>
     <string name="usage_no_logs">No blocks or mindful intents logged yet.</string>
+    <string name="eyebrow_about">Guide</string>
+    <string name="eyebrow_privacy">Privacy</string>
+    <string name="eyebrow_permission">Permission</string>
+    <string name="eyebrow_tip">Tip</string>
+    <string name="eyebrow_appearance">Appearance</string>
+    <string name="eyebrow_help">Help</string>
 </resources>
 

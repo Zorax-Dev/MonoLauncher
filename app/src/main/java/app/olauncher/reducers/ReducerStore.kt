@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,13 +32,41 @@ object ReducerStore {
 
     @Volatile
     private var cachedState: ReducerState? = null
+    @Volatile
+    var stateVersion: Int = 0
+        private set
+    @Volatile
+    private var cachedTodayKey: String = ""
+    @Volatile
+    private var cachedNextMidnightMs: Long = 0L
+    @Volatile
+    private var cachedReelDate: String? = null
+    @Volatile
+    private var cachedReelCount: Int = 0
+    private var cachedReelHistory: JSONObject? = null
     private val listeners = CopyOnWriteArrayList<(ReducerState) -> Unit>()
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun todayKey(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    private fun todayKey(): String {
+        val now = System.currentTimeMillis()
+        if (now < cachedNextMidnightMs && cachedTodayKey.isNotEmpty()) return cachedTodayKey
+        synchronized(this) {
+            if (now < cachedNextMidnightMs && cachedTodayKey.isNotEmpty()) return cachedTodayKey
+            val cal = Calendar.getInstance()
+            val key = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+            cal.timeInMillis = now
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            cachedTodayKey = key
+            cachedNextMidnightMs = cal.timeInMillis
+            return key
+        }
+    }
 
     fun addListener(listener: (ReducerState) -> Unit) {
         listeners.add(listener)
@@ -61,6 +90,7 @@ object ReducerStore {
         val next = synchronized(this) {
             val updated = transform(get(context))
             cachedState = updated
+            stateVersion++
             prefs(context).edit { putString(KEY_STATE, encodeState(updated).toString()) }
             updated
         }
@@ -71,32 +101,54 @@ object ReducerStore {
     // Daily counters & logs
 
     fun getTodayReelCount(context: Context): Int {
-        val p = prefs(context)
-        return if (p.getString(KEY_REEL_DATE, "") == todayKey()) p.getInt(KEY_REEL_COUNT, 0) else 0
+        val today = todayKey()
+        if (cachedReelDate == today) return cachedReelCount
+        synchronized(this) {
+            if (cachedReelDate == today) return cachedReelCount
+            val p = prefs(context)
+            val savedDate = p.getString(KEY_REEL_DATE, "")
+            val count = if (savedDate == today) p.getInt(KEY_REEL_COUNT, 0) else 0
+            cachedReelDate = today
+            cachedReelCount = count
+            return count
+        }
     }
 
     fun incrementReelCount(context: Context): Int {
-        val p = prefs(context)
         val today = todayKey()
-        val next = if (p.getString(KEY_REEL_DATE, "") == today) p.getInt(KEY_REEL_COUNT, 0) + 1 else 1
-        val history = runCatching { JSONObject(p.getString(KEY_REEL_HISTORY, "{}") ?: "{}") }.getOrDefault(JSONObject())
-        history.put(today, next)
-        val keys = history.keys().asSequence().toList().sorted()
-        if (keys.size > 30) keys.dropLast(30).forEach(history::remove)
+        val p = prefs(context)
+        val (next, historyStr) = synchronized(this) {
+            val base = if (cachedReelDate == today) cachedReelCount
+            else if (p.getString(KEY_REEL_DATE, "") == today) p.getInt(KEY_REEL_COUNT, 0) else 0
+            val updated = base + 1
+            cachedReelDate = today
+            cachedReelCount = updated
+            val history = cachedReelHistory ?: runCatching {
+                JSONObject(p.getString(KEY_REEL_HISTORY, "{}") ?: "{}")
+            }.getOrDefault(JSONObject()).also { cachedReelHistory = it }
+            history.put(today, updated)
+            if (history.length() > 30) {
+                val keys = history.keys().asSequence().toList().sorted()
+                keys.dropLast(30).forEach(history::remove)
+            }
+            updated to history.toString()
+        }
         p.edit {
             putString(KEY_REEL_DATE, today)
             putInt(KEY_REEL_COUNT, next)
-            putString(KEY_REEL_HISTORY, history.toString())
+            putString(KEY_REEL_HISTORY, historyStr)
         }
         return next
     }
 
     fun getReelCountForDate(context: Context, dateKey: String): Int {
-        val p = prefs(context)
         if (dateKey == todayKey()) return getTodayReelCount(context)
-        return runCatching {
-            JSONObject(p.getString(KEY_REEL_HISTORY, "{}") ?: "{}").optInt(dateKey, 0)
-        }.getOrDefault(0)
+        synchronized(this) {
+            val history = cachedReelHistory ?: runCatching {
+                JSONObject(prefs(context).getString(KEY_REEL_HISTORY, "{}") ?: "{}")
+            }.getOrDefault(JSONObject()).also { cachedReelHistory = it }
+            return history.optInt(dateKey, 0)
+        }
     }
 
     fun getTodayBlockCount(context: Context): Int {
@@ -242,7 +294,8 @@ object ReducerStore {
             put("txtCol", s.reelBlocker.counterTextColor)
             put("bgCol", s.reelBlocker.counterBgColor)
             put("bgOp", s.reelBlocker.counterBgOpacity)
-            put("pos", s.reelBlocker.counterPosition)
+            put("posX", s.reelBlocker.counterPositionX.toDouble())
+            put("posY", s.reelBlocker.counterPositionY.toDouble())
         })
         put("kw", JSONObject().apply {
             put("on", s.keywordBlocker.enabled)
@@ -274,6 +327,17 @@ object ReducerStore {
             put("on", s.mindfulMessage.enabled)
             put("pkgs", encodeSet(s.mindfulMessage.packages))
             put("tpl", s.mindfulMessage.template)
+            put("txtSp", s.mindfulMessage.textSizeSp)
+            put("txtCol", s.mindfulMessage.textColor)
+            put("txtOp", s.mindfulMessage.textOpacity)
+            put("bgCol", s.mindfulMessage.bgColor)
+            put("bgOp", s.mindfulMessage.bgOpacity)
+            put("posX", s.mindfulMessage.positionX.toDouble())
+            put("posY", s.mindfulMessage.positionY.toDouble())
+        })
+        put("uiHider", JSONObject().apply {
+            put("on", s.uiHider.enabled)
+            put("presets", encodeSet(s.uiHider.enabledPresetIds))
         })
         put("dnd", JSONObject().apply {
             put("on", s.autoDnd.enabled)
@@ -313,6 +377,7 @@ object ReducerStore {
         val focus = o.optJSONObject("focus")
         val gray = o.optJSONObject("gray")
         val mindful = o.optJSONObject("mindful")
+        val uiHider = o.optJSONObject("uiHider")
         val dnd = o.optJSONObject("dnd")
         val notif = o.optJSONObject("notif")
         val nudge = o.optJSONObject("nudge")
@@ -348,13 +413,20 @@ object ReducerStore {
                     waitSeconds = it.optInt("wait", 15).coerceIn(5, 120),
                     unlockDurationMinutes = it.optInt("dur", 5).coerceIn(1, 60),
                     checkpointsOnly = it.optBoolean("cpOnly", false),
-                    checkpointInterval = it.optInt("cpInt", 5).coerceIn(1, 50),
-                    counterTextSizeSp = it.optInt("txtSp", 28).coerceIn(16, 96),
-                    counterTextOpacity = it.optInt("txtOp", 80).coerceIn(10, 100),
+                    checkpointInterval = it.optInt("cpInt", 10).let { v ->
+                        if (!it.has("posX") && !it.optBoolean("cpOnly", false) && v == 5) 10 else v
+                    }.coerceIn(2, 100),
+                    counterTextSizeSp = it.optInt("txtSp", 96).let { v ->
+                        if (!it.has("posX") && v == 28) 96 else v
+                    }.coerceIn(24, 120),
+                    counterTextOpacity = it.optInt("txtOp", 80).coerceIn(0, 100),
                     counterTextColor = it.optString("txtCol", "#FFFFFF"),
                     counterBgColor = it.optString("bgCol", "#000000"),
-                    counterBgOpacity = it.optInt("bgOp", 70).coerceIn(0, 100),
-                    counterPosition = it.optString("pos", "top_right"),
+                    counterBgOpacity = it.optInt("bgOp", 0).let { v ->
+                        if (!it.has("posX") && v == 70) 0 else v
+                    }.coerceIn(0, 100),
+                    counterPositionX = it.optDouble("posX", 0.5).toFloat().coerceIn(0f, 1f),
+                    counterPositionY = it.optDouble("posY", 0.3).toFloat().coerceIn(0f, 1f),
                 )
             } ?: ReelBlockerConfig(),
             keywordBlocker = kw?.let {
@@ -395,8 +467,21 @@ object ReducerStore {
                     enabled = it.optBoolean("on"),
                     packages = decodeSet(it.optJSONArray("pkgs")),
                     template = it.optString("tpl", MindfulMessageConfig().template),
+                    textSizeSp = it.optInt("txtSp", 14).coerceIn(8, 28),
+                    textColor = it.optString("txtCol", "#FFFFFF"),
+                    textOpacity = it.optInt("txtOp", 100).coerceIn(0, 100),
+                    bgColor = it.optString("bgCol", "#000000"),
+                    bgOpacity = it.optInt("bgOp", 37).coerceIn(0, 100),
+                    positionX = it.optDouble("posX", 0.5).toFloat().coerceIn(0f, 1f),
+                    positionY = it.optDouble("posY", 0.05).toFloat().coerceIn(0f, 1f),
                 )
             } ?: MindfulMessageConfig(),
+            uiHider = uiHider?.let {
+                UiHiderConfig(
+                    enabled = it.optBoolean("on"),
+                    enabledPresetIds = decodeSet(it.optJSONArray("presets")),
+                )
+            } ?: UiHiderConfig(),
             autoDnd = dnd?.let {
                 AutoDndConfig(
                     enabled = it.optBoolean("on"),

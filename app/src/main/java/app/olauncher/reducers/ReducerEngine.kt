@@ -14,6 +14,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.os.Build
@@ -30,15 +31,20 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.PathInterpolator
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import app.olauncher.MainActivity
 import app.olauncher.R
 import app.olauncher.helper.appUsagePermissionGranted
+import app.olauncher.helper.isEinkDisplay
+import app.olauncher.helper.isSystemAnimationsDisabled
 import app.olauncher.helper.usageStats.EventLogWrapper
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 object ReducerEngine {
     private const val CHANNEL_FOCUS = "mono_focus"
@@ -49,8 +55,11 @@ object ReducerEngine {
     private val handler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
+    @Volatile
     private var serviceRef: AccessibilityService? = null
+    @Volatile
     private var state: ReducerState = ReducerState()
+    @Volatile
     private var compiledKeywords: CompiledKeywords = KeywordMatcher.compile(emptyList())
     private var lastKeywordsRaw: List<String> = emptyList()
 
@@ -60,11 +69,63 @@ object ReducerEngine {
     private var lastBlockAt = 0L
     private var lastReelCheckAt = 0L
     private var lastUrlCheckAt = 0L
-    private var lastReelKey = ""
-    private var lastReelCountedAt = 0L
+    private val reelTracker = ReelCounterTracker()
+
+    // Conflated background scan slots keep Binder IPC off the UI thread during rapid scrolling.
+    private val reelScanPending = AtomicBoolean(false)
+    @Volatile private var pendingReelPkg: String? = null
+    @Volatile private var pendingReelType: Int = 0
+    @Volatile private var pendingReelFromIndex: Int = -1
+    @Volatile private var pendingSettlePkg: String? = null
+    @Volatile private var pendingSettleType: Int = 0
+    @Volatile private var pendingSettleFromIndex: Int = -1
+    @Volatile private var lastActiveReelPkg: String? = null
+    @Volatile private var lastDispatchedReelActive = false
+    @Volatile private var lastDispatchedReelCount = -1
+    private val webScanPending = AtomicBoolean(false)
+    @Volatile private var pendingWebPkg: String? = null
+
+    private val reelSettleRunnable = Runnable {
+        val pkg = pendingSettlePkg ?: return@Runnable
+        pendingSettlePkg = null
+        enqueueReelScan(pkg, pendingSettleType, pendingSettleFromIndex, force = true)
+    }
+    private val reelScanRunnable = Runnable {
+        reelScanPending.set(false)
+        val svc = serviceRef ?: return@Runnable
+        val pkg = pendingReelPkg ?: return@Runnable
+        if (!state.reelBlocker.enabled) return@Runnable
+        runReelCheck(svc, pkg, pendingReelType, pendingReelFromIndex)
+    }
+    private val webScanRunnable = Runnable {
+        webScanPending.set(false)
+        val svc = serviceRef ?: return@Runnable
+        val pkg = pendingWebPkg ?: return@Runnable
+        if (!state.keywordBlocker.enabled) return@Runnable
+        runWebsiteCheck(svc, pkg)
+    }
     private var lastUsageRefreshAt = 0L
     private var cachedTodayUsageMs = ConcurrentHashMap<String, Long>()
+    @Volatile private var cachedTodayTotalMs = 0L
     private var appUsageRefreshInFlight = false
+
+    // UI Hider (native Kotlin port of Curbox's 7 preset rules)
+    private val uiHider = UiHiderEngine()
+    private val uiHiderScanPending = AtomicBoolean(false)
+    @Volatile private var pendingUiHiderPkg: String? = null
+    @Volatile private var pendingUiHiderForce = false
+    private val uiHiderRetryRunnables = ArrayList<Runnable>(4)
+    private val uiHiderScanRunnable = Runnable {
+        uiHiderScanPending.set(false)
+        val svc = serviceRef ?: return@Runnable
+        val pkg = pendingUiHiderPkg ?: return@Runnable
+        val force = pendingUiHiderForce
+        pendingUiHiderForce = false
+        val cfg = state.uiHider
+        if (!cfg.enabled || pkg !in UiHiderEngine.SUPPORTED_PACKAGES) return@Runnable
+        val (w, h) = currentScreenSize(svc)
+        uiHider.evaluate(svc, pkg, cfg, w, h, force)
+    }
 
     // Temporary unlocks granted by ReducerGuardActivity (key -> expiry wall-clock ms)
     private val cooldowns = ConcurrentHashMap<String, Long>()
@@ -72,10 +133,36 @@ object ReducerEngine {
 
     // Overlays
     private var grayOverlay: View? = null
-    private var mindfulOverlay: TextView? = null
+    private var grayRemoving = false
+    private var mindfulOverlay: LinearLayout? = null
+    private var mindfulText: TextView? = null
+    private var mindfulParams: WindowManager.LayoutParams? = null
     private var mindfulPkg: String? = null
-    private var reelCounterOverlay: TextView? = null
-    private var lastCounterKey = ""
+    private var mindfulAppLabel: String = ""
+    private var mindfulSessionStartMs = 0L
+    private var mindfulRemoving = false
+    private var lastMindfulCfg: MindfulMessageConfig? = null
+    private val mindfulTickRunnable = object : Runnable {
+        override fun run() {
+            val svc = serviceRef ?: return
+            val pkg = mindfulPkg ?: return
+            if (!isScreenOn || mindfulOverlay == null || !state.mindfulMessage.enabled) return
+            updateMindfulText(svc, pkg, state.mindfulMessage)
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+    private var reelCounterOverlay: LinearLayout? = null
+    private var reelCounterText: TextView? = null
+    private var reelCounterParams: WindowManager.LayoutParams? = null
+    private var reelCounterVisible = false
+    private var reelCounterRemoving = false
+    private var lastCounterCount = -1
+    private var lastCounterCfg: ReelBlockerConfig? = null
+    @Volatile private var cachedScreenW = 0
+    @Volatile private var cachedScreenH = 0
+    private val counterEnterInterpolator = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
+    private val counterExitInterpolator = PathInterpolator(0.3f, 0f, 1f, 1f)
+    private val counterTickInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     // Sip & Stretch tracking
     private var sipUsedMs = 0L
@@ -91,7 +178,11 @@ object ReducerEngine {
     private val recentOpens = ArrayDeque<Long>()
 
     private var essentialPackages: Set<String> = emptySet()
+    private var transientPackages: Set<String> = emptySet()
     private var ownPackage: String = ""
+    private val reelHideDebounceRunnable = Runnable {
+        serviceRef?.let { hideReelCounter(it) }
+    }
 
     private val stateListener: (ReducerState) -> Unit = { updated ->
         handler.post { applyState(updated) }
@@ -122,8 +213,10 @@ object ReducerEngine {
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenOn = false
                     stopSipCounting()
-                    hideMindfulOverlay(svc)
-                    hideReelCounter(svc)
+                    hideMindfulOverlay(svc, immediate = true)
+                    hideReelCounter(svc, immediate = true)
+                    cancelUiHiderRetries()
+                    uiHider.clearAll(svc, immediate = true)
                     sittingStartMs = 0L
                     sittingReels = 0
                 }
@@ -147,6 +240,13 @@ object ReducerEngine {
             Settings.Secure.getString(service.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
                 ?.substringBefore('/')
         }.getOrNull()
+        transientPackages = setOfNotNull(
+            "com.android.systemui",
+            "android",
+            "com.coloros.smartsidebar",
+            "com.oplus.exserviceui",
+            ime,
+        )
         essentialPackages = setOfNotNull(
             ownPackage,
             "com.android.systemui",
@@ -173,13 +273,24 @@ object ReducerEngine {
     fun detach(service: AccessibilityService) {
         ReducerStore.removeListener(stateListener)
         handler.removeCallbacksAndMessages(null)
+        pendingSettlePkg = null
+        pendingReelPkg = null
+        pendingWebPkg = null
+        pendingUiHiderPkg = null
+        reelScanPending.set(false)
+        webScanPending.set(false)
+        uiHiderScanPending.set(false)
+        cancelUiHiderRetries()
+        lastDispatchedReelActive = false
+        lastDispatchedReelCount = -1
         if (screenReceiverRegistered) {
             runCatching { service.unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
         }
-        hideGrayOverlay(service)
-        hideMindfulOverlay(service)
-        hideReelCounter(service)
+        hideGrayOverlay(service, immediate = true)
+        hideMindfulOverlay(service, immediate = true)
+        hideReelCounter(service, immediate = true)
+        uiHider.clearAll(service, immediate = true)
         serviceRef = null
     }
 
@@ -224,9 +335,28 @@ object ReducerEngine {
         val svc = serviceRef ?: return
         syncDnd(svc, updated)
         syncFocusNotification(svc, updated)
-        if (!updated.grayscale.enabled) hideGrayOverlay(svc)
-        if (!updated.mindfulMessage.enabled) hideMindfulOverlay(svc)
-        if (!(updated.reelBlocker.enabled && updated.reelBlocker.counterOverlay)) hideReelCounter(svc)
+        if (!updated.grayscale.enabled) hideGrayOverlay(svc, immediate = true)
+        if (!updated.mindfulMessage.enabled) {
+            hideMindfulOverlay(svc, immediate = true)
+        } else if (mindfulOverlay != null) {
+            mindfulPkg?.let { showMindfulOverlay(svc, it, updated.mindfulMessage) }
+        }
+        if (!updated.uiHider.enabled || updated.uiHider.enabledPresetIds.isEmpty()) {
+            cancelUiHiderRetries()
+            uiHider.clearAll(svc, immediate = true)
+        } else {
+            currentForegroundPkg(svc)?.let { fgPkg ->
+                if (uiHider.hasEnabledRuleFor(fgPkg, updated.uiHider)) {
+                    enqueueUiHiderScan(fgPkg, force = true)
+                    scheduleUiHiderRetries(fgPkg)
+                }
+            }
+        }
+        if (!(updated.reelBlocker.enabled && updated.reelBlocker.counterOverlay)) {
+            hideReelCounter(svc, immediate = true)
+        } else if (reelCounterOverlay != null) {
+            showReelCounter(svc, ReducerStore.getTodayReelCount(svc))
+        }
         if (!updated.sipStretch.enabled) {
             stopSipCounting()
             sipUsedMs = 0L
@@ -236,36 +366,114 @@ object ReducerEngine {
             handler.postDelayed(tickRunnable, 2_000L)
             currentForegroundPkg(svc)?.let { updateOverlays(svc, it) }
         } else {
-            hideGrayOverlay(svc)
-            hideMindfulOverlay(svc)
-            hideReelCounter(svc)
+            hideGrayOverlay(svc, immediate = true)
+            hideMindfulOverlay(svc, immediate = true)
+            hideReelCounter(svc, immediate = true)
+            uiHider.clearAll(svc, immediate = true)
         }
     }
 
     fun onAccessibilityEvent(service: AccessibilityService, event: AccessibilityEvent) {
-        if (!state.hasAnyAccessibilityReducer()) return
+        val s = state
+        if (!s.hasAnyAccessibilityReducer()) return
         val type = event.eventType
         val pkg = event.packageName?.toString() ?: return
         if (pkg == ownPackage && type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (pkg == ownPackage && grayOverlay != null &&
-            service.rootInActiveWindow?.packageName?.toString() != ownPackage
-        ) return
+        if (pkg == ownPackage && grayOverlay != null && currentForegroundPkg(service) != ownPackage) return
 
         when (type) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                if (pkg == "com.android.systemui") return
+                // Ignore transient IME/system popups so keyboards and sidebars never flicker overlays off/on.
+                if (pkg in transientPackages) return
                 if (pkg != currentPkg) onForegroundChanged(service, pkg)
                 checkAppAndFocusBlock(service, pkg)
-                if (state.keywordBlocker.enabled) checkWebsiteBlock(service, pkg)
-                if (state.reelBlocker.enabled) checkReels(service, pkg, isScroll = false)
+                if (s.keywordBlocker.enabled && pkg in ReducerConstants.URL_BAR_ID_MAP && !compiledKeywords.isEmpty) {
+                    enqueueWebScan(pkg)
+                }
+                if (s.reelBlocker.enabled && pkg in ReducerConstants.REEL_PACKAGES && pkg !in s.reelBlocker.excludedPackages) {
+                    enqueueReelScan(pkg, type, event.fromIndex, force = true)
+                }
+                if (uiHider.hasEnabledRuleFor(pkg, s.uiHider)) {
+                    enqueueUiHiderScan(pkg, force = true)
+                    scheduleUiHiderRetries(pkg)
+                }
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                if (state.reelBlocker.enabled) checkReels(service, pkg, isScroll = true)
+                if (s.reelBlocker.enabled && pkg in ReducerConstants.REEL_PACKAGES && pkg !in s.reelBlocker.excludedPackages) {
+                    if (reelTracker.onPagerEvent(event)) scheduleReelSettleRecheck(pkg, type, event.fromIndex)
+                    enqueueReelScan(pkg, type, event.fromIndex)
+                }
+                if (uiHider.hasEnabledRuleFor(pkg, s.uiHider)) enqueueUiHiderScan(pkg)
             }
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                if (state.keywordBlocker.enabled) checkWebsiteBlock(service, pkg)
-                if (state.reelBlocker.enabled) checkReels(service, pkg, isScroll = false)
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                if (uiHider.hasEnabledRuleFor(pkg, s.uiHider)) {
+                    enqueueUiHiderScan(pkg, force = true)
+                    scheduleUiHiderRetries(pkg)
+                }
             }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                if (s.keywordBlocker.enabled && type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+                    pkg in ReducerConstants.URL_BAR_ID_MAP && !compiledKeywords.isEmpty
+                ) {
+                    enqueueWebScan(pkg)
+                }
+                if (s.reelBlocker.enabled && pkg in ReducerConstants.REEL_PACKAGES && pkg !in s.reelBlocker.excludedPackages) {
+                    enqueueReelScan(pkg, type, event.fromIndex)
+                }
+                if (uiHider.hasEnabledRuleFor(pkg, s.uiHider)) enqueueUiHiderScan(pkg)
+            }
+        }
+    }
+
+    private fun enqueueUiHiderScan(pkg: String, force: Boolean = false) {
+        pendingUiHiderPkg = pkg
+        if (force) pendingUiHiderForce = true
+        if (uiHiderScanPending.compareAndSet(false, true)) {
+            ioExecutor.execute(uiHiderScanRunnable)
+        }
+    }
+
+    private fun scheduleUiHiderRetries(pkg: String) {
+        cancelUiHiderRetries()
+        for (delayMs in UiHiderEngine.SETTLE_RETRY_DELAYS_MS) {
+            val r = Runnable {
+                if (currentPkg == pkg && uiHider.hasEnabledRuleFor(pkg, state.uiHider)) {
+                    enqueueUiHiderScan(pkg, force = true)
+                }
+            }
+            uiHiderRetryRunnables.add(r)
+            handler.postDelayed(r, delayMs)
+        }
+    }
+
+    private fun cancelUiHiderRetries() {
+        for (i in uiHiderRetryRunnables.indices) handler.removeCallbacks(uiHiderRetryRunnables[i])
+        uiHiderRetryRunnables.clear()
+    }
+
+    private fun scheduleReelSettleRecheck(pkg: String, eventType: Int, fromIndex: Int) {
+        handler.removeCallbacks(reelSettleRunnable)
+        pendingSettlePkg = pkg
+        pendingSettleType = eventType
+        pendingSettleFromIndex = fromIndex
+        handler.postDelayed(reelSettleRunnable, ReelProgressionTracker.PAGER_SETTLE_RECHECK_MS)
+    }
+
+    private fun enqueueReelScan(pkg: String, eventType: Int, fromIndex: Int, force: Boolean = false) {
+        pendingReelPkg = pkg
+        pendingReelType = eventType
+        pendingReelFromIndex = fromIndex
+        if (force) lastReelCheckAt = 0L
+        if (reelScanPending.compareAndSet(false, true)) {
+            ioExecutor.execute(reelScanRunnable)
+        }
+    }
+
+    private fun enqueueWebScan(pkg: String) {
+        pendingWebPkg = pkg
+        if (webScanPending.compareAndSet(false, true)) {
+            ioExecutor.execute(webScanRunnable)
         }
     }
 
@@ -275,6 +483,9 @@ object ReducerEngine {
             hideGrayOverlay(service)
             hideMindfulOverlay(service)
             hideReelCounter(service)
+            cancelUiHiderRetries()
+            uiHider.clearAll(service)
+            resetReelSession()
             stopSipCounting()
             sittingStartMs = 0L
             sittingReels = 0
@@ -341,10 +552,23 @@ object ReducerEngine {
             hideMindfulOverlay(service)
         }
 
-        // Reel counter hides when leaving supported apps
+        // Reel counter and UI Hider clear cleanly only when switching to a different real app.
         if (pkg !in ReducerConstants.REEL_PACKAGES || pkg in state.reelBlocker.excludedPackages) {
+            handler.removeCallbacks(reelHideDebounceRunnable)
             hideReelCounter(service)
+            resetReelSession()
         }
+        if (!uiHider.hasEnabledRuleFor(pkg, state.uiHider)) {
+            cancelUiHiderRetries()
+            uiHider.clearAll(service)
+        }
+    }
+
+    private fun resetReelSession() {
+        val prev = lastActiveReelPkg ?: return
+        lastActiveReelPkg = null
+        lastDispatchedReelActive = false
+        ioExecutor.execute { reelTracker.count(prev, null) }
     }
 
     private fun checkAppAndFocusBlock(service: AccessibilityService, pkg: String) {
@@ -420,8 +644,9 @@ object ReducerEngine {
         }
     }
 
-    private fun checkWebsiteBlock(service: AccessibilityService, pkg: String) {
-        if (compiledKeywords.isEmpty) return
+    private fun runWebsiteCheck(service: AccessibilityService, pkg: String) {
+        val kwCompiled = compiledKeywords
+        if (kwCompiled.isEmpty) return
         val urlBarId = ReducerConstants.URL_BAR_ID_MAP[pkg] ?: return
         val now = SystemClock.uptimeMillis()
         if (now - lastUrlCheckAt < 380L) return
@@ -436,7 +661,7 @@ object ReducerEngine {
         } ?: return
 
         if (urlText.startsWith("about:") || urlText.startsWith("chrome://")) return
-        if (!compiledKeywords.matches(urlText)) return
+        if (!kwCompiled.matches(urlText)) return
 
         val key = "web:${urlText.substringBefore('/').lowercase()}"
         val wallNow = System.currentTimeMillis()
@@ -444,23 +669,27 @@ object ReducerEngine {
         if (!canTriggerBlock(wallNow)) return
 
         ReducerStore.recordBlockEvent(service, ReducerConstants.SOURCE_WEBSITE, pkg, urlText.take(80))
-        if (!replaceUrlBarWithBlank(service, pkg, urlBarId)) {
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        }
         val kw = state.keywordBlocker
-        launchBlockScreen(
-            service = service,
-            cooldownKey = key,
-            source = ReducerConstants.SOURCE_WEBSITE,
-            target = urlText.take(64),
-            title = service.getString(R.string.guard_site_title),
-            subtitle = urlText.take(64),
-            unlockMethod = kw.unlockMethod,
-            waitSeconds = kw.waitSeconds,
-            unlockMinutes = kw.unlockDurationMinutes,
-            sentence = state.appBlocker.unlockSentence,
-            unlockCap = 0,
-        )
+        val sentence = state.appBlocker.unlockSentence
+        handler.post {
+            val svc = serviceRef ?: return@post
+            if (!replaceUrlBarWithBlank(svc, pkg, urlBarId)) {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            }
+            launchBlockScreen(
+                service = svc,
+                cooldownKey = key,
+                source = ReducerConstants.SOURCE_WEBSITE,
+                target = urlText.take(64),
+                title = svc.getString(R.string.guard_site_title),
+                subtitle = urlText.take(64),
+                unlockMethod = kw.unlockMethod,
+                waitSeconds = kw.waitSeconds,
+                unlockMinutes = kw.unlockDurationMinutes,
+                sentence = sentence,
+                unlockCap = 0,
+            )
+        }
     }
 
     private fun replaceUrlBarWithBlank(
@@ -469,10 +698,12 @@ object ReducerEngine {
         urlBarId: String,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        return runCatching {
-            val root = service.rootInActiveWindow ?: return false
+        var root: AccessibilityNodeInfo? = null
+        var nodes: List<AccessibilityNodeInfo>? = null
+        return try {
+            root = service.rootInActiveWindow ?: return false
             if (root.packageName?.toString() != pkg) return false
-            val nodes = root.findAccessibilityNodeInfosByViewId(urlBarId)
+            nodes = root.findAccessibilityNodeInfosByViewId(urlBarId)
             val bar = nodes?.firstOrNull() ?: return false
             if (!bar.isEditable) return false
             bar.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -482,156 +713,197 @@ object ReducerEngine {
             }
             bar.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) &&
                 bar.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-        }.getOrDefault(false)
+        } catch (_: Exception) {
+            false
+        } finally {
+            @Suppress("DEPRECATION")
+            nodes?.forEach { if (it !== root) it.recycle() }
+            @Suppress("DEPRECATION")
+            root?.recycle()
+        }
     }
 
-    // Native reel detection adapted from curbox-android's ReelAppConfig view IDs (zero scripting VM bloat).
-    private fun checkReels(service: AccessibilityService, pkg: String, isScroll: Boolean) {
+    // Runs exclusively on ioExecutor so Binder IPC tree reads never stall UI or overlay animations.
+    private fun runReelCheck(service: AccessibilityService, pkg: String, eventType: Int, fromIndex: Int) {
         val reel = state.reelBlocker
         if (pkg !in ReducerConstants.REEL_PACKAGES || pkg in reel.excludedPackages) return
+        if (!reelTracker.isRelevantEvent(pkg, eventType)) return
         val nowUptime = SystemClock.uptimeMillis()
-        if (!isScroll && nowUptime - lastReelCheckAt < 500L) return
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && nowUptime - lastReelCheckAt < 180L) return
         lastReelCheckAt = nowUptime
 
+        val prevPkg = lastActiveReelPkg
+        if (prevPkg != null && prevPkg != pkg) {
+            reelTracker.count(prevPkg, null)
+        }
+        lastActiveReelPkg = pkg
+
         val root = service.rootInActiveWindow ?: return
-        val signature: String? = try {
-            detectReelSignature(pkg, root, reel.allowInstagramDmReels)
+        val (screenW, screenH) = if (cachedScreenW > 0 && cachedScreenH > 0) {
+            cachedScreenW to cachedScreenH
+        } else {
+            overlayScreenSize(service).also { cachedScreenW = it.first; cachedScreenH = it.second }
+        }
+        val detection = try {
+            reelTracker.detect(pkg, eventType, fromIndex, root, screenW, screenH)
         } finally {
             @Suppress("DEPRECATION")
             root.recycle()
         }
 
-        if (signature == null) {
-            hideReelCounter(service)
+        if (detection == null) {
+            reelTracker.count(pkg, null)
+            if (lastDispatchedReelActive) {
+                lastDispatchedReelActive = false
+                handler.post {
+                    handler.removeCallbacks(reelHideDebounceRunnable)
+                    handler.postDelayed(reelHideDebounceRunnable, 350L)
+                }
+            }
             return
         }
 
-        // Count unique reel transitions
-        var countToday = ReducerStore.getTodayReelCount(service)
-        if (signature.isNotBlank() && signature != lastReelKey && nowUptime - lastReelCountedAt > 800L) {
-            lastReelKey = signature
-            lastReelCountedAt = nowUptime
-            countToday = ReducerStore.incrementReelCount(service)
-            sittingReels++
-            if (mindfulOverlay != null && mindfulPkg == pkg) {
-                showMindfulOverlay(service, pkg, state.mindfulMessage)
+        if (pkg == "com.instagram.android" && detection.isInstagramDmInbox && reel.allowInstagramDmReels) {
+            if (lastDispatchedReelActive) {
+                lastDispatchedReelActive = false
+                handler.post {
+                    handler.removeCallbacks(reelHideDebounceRunnable)
+                    serviceRef?.let { hideReelCounter(it) }
+                }
             }
-            val nudgeCfg = state.nudges
-            if (nudgeCfg.enabled && sittingReels >= nudgeCfg.intensity.reelStreak) {
-                maybePostNudge(service, "You scrolled $sittingReels short videos in a row.")
-                sittingReels = 0
-            }
+            return
         }
 
-        if (reel.counterOverlay) {
-            showReelCounter(service, countToday)
-        } else {
-            hideReelCounter(service)
+        val delta = reelTracker.count(pkg, detection)
+        var countToday = ReducerStore.getTodayReelCount(service)
+        if (delta > 0) {
+            repeat(delta) {
+                countToday = ReducerStore.incrementReelCount(service)
+                sittingReels++
+            }
+            val nudgeCfg = state.nudges
+            val nudgeMsg = if (nudgeCfg.enabled && sittingReels >= nudgeCfg.intensity.reelStreak) {
+                val msg = "You scrolled $sittingReels short videos in a row."
+                sittingReels = 0
+                msg
+            } else null
+            val finalCount = countToday
+            handler.post {
+                val svc = serviceRef ?: return@post
+                if (mindfulOverlay != null && mindfulPkg == pkg) {
+                    showMindfulOverlay(svc, pkg, state.mindfulMessage)
+                }
+                if (nudgeMsg != null) maybePostNudge(svc, nudgeMsg)
+                if (state.reelBlocker.counterOverlay) {
+                    lastDispatchedReelActive = true
+                    lastDispatchedReelCount = finalCount
+                    showReelCounter(svc, finalCount)
+                }
+            }
+        } else if (reel.counterOverlay) {
+            if (!lastDispatchedReelActive || lastDispatchedReelCount != countToday) {
+                val finalCount = countToday
+                lastDispatchedReelActive = true
+                lastDispatchedReelCount = finalCount
+                handler.post {
+                    serviceRef?.let { if (state.reelBlocker.counterOverlay) showReelCounter(it, finalCount) }
+                }
+            }
+        } else if (lastDispatchedReelActive) {
+            lastDispatchedReelActive = false
+            handler.post { serviceRef?.let { hideReelCounter(it) } }
         }
 
         if (!reel.blockReels) return
+        if (reelTracker.progression.isWaitingForHomeFeedScroll(
+                pkg = pkg,
+                comparator = detection.comparator,
+                isInstagramHomeFeed = detection.isInstagramHomeFeed,
+                nowUptimeMs = nowUptime,
+                sdkInt = Build.VERSION.SDK_INT,
+            )
+        ) return
+
         val wallNow = System.currentTimeMillis()
         val key = "reel:$pkg"
         if (isCooldownActive(key, wallNow)) return
         if (reel.dailyReelLimit > 0 && countToday < reel.dailyReelLimit) return
 
         if (canTriggerBlock(wallNow)) {
-            ReducerStore.recordBlockEvent(service, ReducerConstants.SOURCE_REEL, pkg, "$countToday reels")
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            launchBlockScreen(
-                service = service,
-                cooldownKey = key,
-                source = ReducerConstants.SOURCE_REEL,
-                target = appLabel(service, pkg),
-                title = service.getString(R.string.guard_reel_title),
-                subtitle = if (reel.dailyReelLimit > 0) {
-                    service.getString(R.string.guard_reel_limit_sub, countToday)
-                } else {
-                    service.getString(R.string.guard_reel_blocked_sub)
-                },
-                unlockMethod = reel.unlockMethod,
-                waitSeconds = reel.waitSeconds,
-                unlockMinutes = reel.unlockDurationMinutes,
-                sentence = state.appBlocker.unlockSentence,
-                unlockCap = 0,
-            )
-        }
-    }
-
-    private fun detectReelSignature(
-        pkg: String,
-        root: AccessibilityNodeInfo,
-        allowInstagramDm: Boolean,
-    ): String? {
-        fun hasVisible(viewId: String): Boolean {
-            val nodes = root.findAccessibilityNodeInfosByViewId(viewId) ?: return false
-            val rect = Rect()
-            return nodes.any { n ->
-                if (!n.isVisibleToUser) return@any false
-                n.getBoundsInScreen(rect)
-                rect.height() > 100 && rect.width() > 100
+            val blockCount = countToday
+            val sentence = state.appBlocker.unlockSentence
+            ReducerStore.recordBlockEvent(service, ReducerConstants.SOURCE_REEL, pkg, "$blockCount reels")
+            handler.post {
+                val svc = serviceRef ?: return@post
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                launchBlockScreen(
+                    service = svc,
+                    cooldownKey = key,
+                    source = ReducerConstants.SOURCE_REEL,
+                    target = appLabel(svc, pkg),
+                    title = svc.getString(R.string.guard_reel_title),
+                    subtitle = if (reel.dailyReelLimit > 0) {
+                        svc.getString(R.string.guard_reel_limit_sub, blockCount)
+                    } else {
+                        svc.getString(R.string.guard_reel_blocked_sub)
+                    },
+                    unlockMethod = reel.unlockMethod,
+                    waitSeconds = reel.waitSeconds,
+                    unlockMinutes = reel.unlockDurationMinutes,
+                    sentence = sentence,
+                    unlockCap = 0,
+                )
             }
-        }
-
-        return when (pkg) {
-            "com.instagram.android", "com.myinsta.android" -> {
-                if (!hasVisible("$pkg:id/clips_viewer_view_pager")) return null
-                if (allowInstagramDm && hasVisible("$pkg:id/reply_bar_container_scroll_view")) return null
-                findTextById(root, "$pkg:id/clips_author_username")
-                    ?: findTextById(root, "$pkg:id/clips_caption_component")
-                    ?: "ig"
-            }
-            "com.google.android.youtube", "app.revanced.android.youtube", "app.morphe.android.youtube" -> {
-                if (!hasVisible("$pkg:id/reel_recycler")) return null
-                findTextById(root, "$pkg:id/reel_player_page_content")
-                    ?: findDescContaining(root, "Go to channel")
-                    ?: "yt"
-            }
-            "com.snapchat.android" -> {
-                if (!hasVisible("com.snapchat.android:id/spotlight_container")) return null
-                findTextById(root, "com.snapchat.android:id/chrome_title") ?: "snap"
-            }
-            "com.zhiliaoapp.musically" -> {
-                if (!hasVisible("com.zhiliaoapp.musically:id/view_pager_layout_wrapper")) return null
-                findTextById(root, "com.zhiliaoapp.musically:id/title") ?: "tt"
-            }
-            "com.facebook.katana" -> {
-                if (findDescContaining(root, "Reels tab details") != null) return "fb_reel"
-                null
-            }
-            else -> null
         }
     }
 
     private fun findTextById(root: AccessibilityNodeInfo, id: String): String? {
         val nodes = runCatching { root.findAccessibilityNodeInfosByViewId(id) }.getOrNull() ?: return null
-        for (n in nodes) {
-            val t = n.text?.toString()?.trim()
-            if (!t.isNullOrEmpty() && n.isVisibleToUser) return t
-            val cd = n.contentDescription?.toString()?.trim()
-            if (!cd.isNullOrEmpty() && n.isVisibleToUser) return cd
+        var result: String? = null
+        try {
+            for (i in nodes.indices) {
+                val n = nodes[i]
+                if (!n.isVisibleToUser) continue
+                val t = n.text?.toString()?.trim()
+                if (!t.isNullOrEmpty()) { result = t; break }
+                val cd = n.contentDescription?.toString()?.trim()
+                if (!cd.isNullOrEmpty()) { result = cd; break }
+            }
+            return result
+        } finally {
+            @Suppress("DEPRECATION")
+            for (i in nodes.indices) {
+                val n = nodes[i]
+                if (n !== root) n.recycle()
+            }
         }
-        return null
-    }
-
-    private fun findDescContaining(root: AccessibilityNodeInfo, needle: String, depth: Int = 0): String? {
-        if (depth > 8) return null
-        val desc = root.contentDescription?.toString()
-        if (desc != null && desc.contains(needle, ignoreCase = true) && root.isVisibleToUser) return desc
-        for (i in 0 until root.childCount) {
-            val child = root.getChild(i) ?: continue
-            val hit = findDescContaining(child, needle, depth + 1)
-            if (hit != null) return hit
-        }
-        return null
     }
 
     // Overlays
 
+    private fun currentScreenSize(context: Context): Pair<Int, Int> {
+        val w = cachedScreenW
+        val h = cachedScreenH
+        if (w > 0 && h > 0) return w to h
+        return overlayScreenSize(context).also { cachedScreenW = it.first; cachedScreenH = it.second }
+    }
+
     private fun showGrayOverlay(service: AccessibilityService) {
-        if (grayOverlay != null) return
+        val existing = grayOverlay
+        val animate = !service.isEinkDisplay() && !service.isSystemAnimationsDisabled()
+        if (existing != null) {
+            if (grayRemoving) {
+                grayRemoving = false
+                existing.animate().cancel()
+                if (animate) existing.animate().alpha(1f).setDuration(180L).setInterpolator(counterEnterInterpolator).start()
+                else existing.alpha = 1f
+            }
+            return
+        }
         val view = View(service).apply {
-            setBackgroundColor(Color.argb(148, 128, 128, 128))
+            // Exact Curbox GrayscaleOverlayManager middle-gray tint.
+            setBackgroundColor(Color.argb(150, 128, 128, 128))
+            alpha = if (animate) 0f else 1f
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -652,15 +924,94 @@ object ReducerEngine {
             val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             wm.addView(view, params)
             grayOverlay = view
+            grayRemoving = false
+            if (animate) view.animate().alpha(1f).setDuration(180L).setInterpolator(counterEnterInterpolator).start()
         }
     }
 
-    private fun hideGrayOverlay(service: AccessibilityService) {
+    private fun hideGrayOverlay(service: AccessibilityService, immediate: Boolean = false) {
         val view = grayOverlay ?: return
-        grayOverlay = null
-        runCatching {
-            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view)
+        val animate = !immediate && !service.isEinkDisplay() && !service.isSystemAnimationsDisabled()
+        if (!animate || view.alpha < 0.05f) {
+            grayOverlay = null
+            grayRemoving = false
+            view.animate().cancel()
+            runCatching { if (view.isAttachedToWindow) (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+            return
         }
+        if (grayRemoving) return
+        grayRemoving = true
+        view.animate().cancel()
+        view.animate().alpha(0f).setDuration(140L).setInterpolator(counterExitInterpolator).withEndAction {
+            if (grayRemoving && grayOverlay === view) {
+                grayOverlay = null
+                grayRemoving = false
+                runCatching { if (view.isAttachedToWindow) (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(view) }
+            }
+        }.start()
+    }
+
+    internal fun buildMindfulMessageView(
+        context: Context,
+        config: MindfulMessageConfig,
+        text: CharSequence,
+    ): Pair<LinearLayout, TextView> {
+        val pad = (12f * context.resources.displayMetrics.density).toInt()
+        val textView = TextView(context).apply {
+            this.text = text
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(pad, pad, pad, pad)
+            addView(textView, LinearLayout.LayoutParams(-2, -2))
+        }
+        applyMindfulStyle(container, textView, config)
+        return container to textView
+    }
+
+    internal fun applyMindfulStyle(
+        container: LinearLayout,
+        textView: TextView,
+        config: MindfulMessageConfig,
+    ) {
+        val bgBase = runCatching { Color.parseColor(config.bgColor) }.getOrDefault(Color.BLACK)
+        val bgAlpha = (config.bgOpacity.coerceIn(0, 100) * 255) / 100
+        container.setBackgroundColor(Color.argb(bgAlpha, Color.red(bgBase), Color.green(bgBase), Color.blue(bgBase)))
+        val txtBase = runCatching { Color.parseColor(config.textColor) }.getOrDefault(Color.WHITE)
+        val txtAlpha = (config.textOpacity.coerceIn(0, 100) * 255) / 100
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, config.textSizeSp.coerceIn(8, 28).toFloat())
+        textView.setTextColor(Color.argb(txtAlpha, Color.red(txtBase), Color.green(txtBase), Color.blue(txtBase)))
+    }
+
+    private fun sameMindfulStyle(a: MindfulMessageConfig?, b: MindfulMessageConfig): Boolean =
+        a != null &&
+            a.textSizeSp == b.textSizeSp &&
+            a.textColor == b.textColor &&
+            a.textOpacity == b.textOpacity &&
+            a.bgColor == b.bgColor &&
+            a.bgOpacity == b.bgOpacity &&
+            a.positionX == b.positionX &&
+            a.positionY == b.positionY
+
+    private fun updateMindfulText(
+        service: AccessibilityService,
+        pkg: String,
+        config: MindfulMessageConfig,
+    ) {
+        val tv = mindfulText ?: return
+        val formatted = MindfulMessageFormatter.format(
+            template = config.template,
+            appName = mindfulAppLabel.ifEmpty { appLabel(service, pkg) },
+            appUsageTodayMs = cachedTodayUsageMs[pkg] ?: 0L,
+            screenTimeTodayMs = cachedTodayTotalMs,
+            liveSessionMs = System.currentTimeMillis() - mindfulSessionStartMs,
+            reelsToday = ReducerStore.getTodayReelCount(service),
+        )
+        if (tv.text.toString() != formatted) tv.text = formatted
     }
 
     private fun showMindfulOverlay(
@@ -668,141 +1019,406 @@ object ReducerEngine {
         pkg: String,
         config: MindfulMessageConfig,
     ) {
-        val text = config.template
-            .replace("{app}", appLabel(service, pkg))
-            .replace("{time_today}", UsageFormatter.formatDuration(cachedTodayUsageMs[pkg] ?: 0L))
-            .replace("{reels_today}", ReducerStore.getTodayReelCount(service).toString())
+        val animate = !service.isEinkDisplay() && !service.isSystemAnimationsDisabled()
+        val pkgChanged = mindfulPkg != pkg
+        if (pkgChanged || mindfulSessionStartMs == 0L) {
+            mindfulPkg = pkg
+            mindfulAppLabel = appLabel(service, pkg)
+            mindfulSessionStartMs = System.currentTimeMillis()
+        }
+        val formatted = MindfulMessageFormatter.format(
+            template = config.template,
+            appName = mindfulAppLabel,
+            appUsageTodayMs = cachedTodayUsageMs[pkg] ?: 0L,
+            screenTimeTodayMs = cachedTodayTotalMs,
+            liveSessionMs = System.currentTimeMillis() - mindfulSessionStartMs,
+            reelsToday = ReducerStore.getTodayReelCount(service),
+        )
 
         val existing = mindfulOverlay
-        if (existing != null) {
-            mindfulPkg = pkg
-            existing.text = text
+        val existingText = mindfulText
+        if (existing != null && existingText != null) {
+            if (mindfulRemoving) {
+                mindfulRemoving = false
+                existing.animate().cancel()
+                if (animate) existing.animate().alpha(1f).setDuration(180L).setInterpolator(counterEnterInterpolator).start()
+                else existing.alpha = 1f
+            }
+            if (!sameMindfulStyle(lastMindfulCfg, config)) {
+                lastMindfulCfg = config
+                overlayScreenSize(service).let { cachedScreenW = it.first; cachedScreenH = it.second }
+                applyMindfulStyle(existing, existingText, config)
+                recenterMindfulOverlay(service, existing, config)
+            }
+            if (existingText.text.toString() != formatted) existingText.text = formatted
+            handler.removeCallbacks(mindfulTickRunnable)
+            handler.postDelayed(mindfulTickRunnable, 1_000L)
             return
         }
 
-        val overlayType = if (Settings.canDrawOverlays(service) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        lastMindfulCfg = config
+        mindfulRemoving = false
+        val (container, textView) = buildMindfulMessageView(service, config, formatted)
+        container.alpha = if (animate) 0f else 1f
+
+        val (screenW, screenH) = overlayScreenSize(service).also {
+            cachedScreenW = it.first; cachedScreenH = it.second
         }
-        val d = service.resources.displayMetrics.density
-        val pill = TextView(service).apply {
-            this.text = text
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 20 * d
-                setColor(Color.argb(215, 18, 20, 24))
-                setStroke((1 * d).toInt(), Color.argb(55, 255, 255, 255))
-            }
-            setOnClickListener { hideMindfulOverlay(service) }
-        }
+        // Pre-measure so frame 0 opens centered at (positionX, positionY) with zero top-left jump.
+        val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        container.measure(spec, spec)
+        val mw = container.measuredWidth
+        val mh = container.measuredHeight
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (48 * d).toInt()
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenW * config.positionX - mw / 2f).toInt().coerceIn(0, (screenW - mw).coerceAtLeast(0))
+            y = (screenH * config.positionY - mh / 2f).toInt().coerceIn(0, (screenH - mh).coerceAtLeast(0))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
         }
+
+        container.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (v !== mindfulOverlay) return@addOnLayoutChangeListener
+            val w = right - left
+            val h = bottom - top
+            if (w != oldRight - oldLeft || h != oldBottom - oldTop) {
+                v.post { recenterMindfulOverlay(service, v, state.mindfulMessage, w, h) }
+            }
+        }
+
         runCatching {
-            val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            wm.addView(pill, params)
-            mindfulOverlay = pill
-            mindfulPkg = pkg
+            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(container, params)
+            mindfulOverlay = container
+            mindfulText = textView
+            mindfulParams = params
+            if (animate) {
+                container.animate().alpha(1f).setDuration(180L).setInterpolator(counterEnterInterpolator).start()
+            }
+            handler.removeCallbacks(mindfulTickRunnable)
+            handler.postDelayed(mindfulTickRunnable, 1_000L)
         }
     }
 
-    private fun hideMindfulOverlay(service: AccessibilityService) {
-        val v = mindfulOverlay ?: return
-        mindfulOverlay = null
-        mindfulPkg = null
+    private fun recenterMindfulOverlay(
+        service: AccessibilityService,
+        view: View,
+        cfg: MindfulMessageConfig,
+        vw: Int = view.width,
+        vh: Int = view.height,
+    ) {
+        val params = mindfulParams ?: return
+        if (vw <= 0 || vh <= 0 || view !== mindfulOverlay) return
+        val (screenW, screenH) = currentScreenSize(service)
+        val nx = (screenW * cfg.positionX - vw / 2f).toInt().coerceIn(0, (screenW - vw).coerceAtLeast(0))
+        val ny = (screenH * cfg.positionY - vh / 2f).toInt().coerceIn(0, (screenH - vh).coerceAtLeast(0))
+        if (kotlin.math.abs(params.x - nx) < 2 && kotlin.math.abs(params.y - ny) < 2) return
+        params.x = nx
+        params.y = ny
         runCatching {
-            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(view, params)
         }
     }
+
+    private fun hideMindfulOverlay(service: AccessibilityService, immediate: Boolean = false) {
+        handler.removeCallbacks(mindfulTickRunnable)
+        val v = mindfulOverlay ?: run {
+            mindfulPkg = null
+            mindfulSessionStartMs = 0L
+            return
+        }
+        val animate = !immediate && !service.isEinkDisplay() && !service.isSystemAnimationsDisabled()
+        if (!animate || v.alpha < 0.05f) {
+            removeMindfulNow(service, v)
+            return
+        }
+        if (mindfulRemoving) return
+        mindfulRemoving = true
+        v.animate().cancel()
+        v.animate().alpha(0f).setDuration(140L).setInterpolator(counterExitInterpolator)
+            .withEndAction {
+                if (mindfulRemoving && mindfulOverlay === v) removeMindfulNow(service, v)
+            }.start()
+    }
+
+    private fun removeMindfulNow(service: AccessibilityService, v: View) {
+        v.animate().cancel()
+        mindfulOverlay = null
+        mindfulText = null
+        mindfulParams = null
+        mindfulPkg = null
+        mindfulAppLabel = ""
+        mindfulSessionStartMs = 0L
+        mindfulRemoving = false
+        lastMindfulCfg = null
+        runCatching {
+            if (v.isAttachedToWindow) (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+        }
+    }
+
+    internal fun overlayScreenSize(context: Context): Pair<Int, Int> {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.currentWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
+    internal fun buildReelCounterView(
+        context: Context,
+        cfg: ReelBlockerConfig,
+        count: Int,
+    ): Pair<LinearLayout, TextView> {
+        val d = context.resources.displayMetrics.density
+        val pad = (16f * d).toInt()
+        val textView = TextView(context).apply {
+            text = count.toString()
+            fontFeatureSettings = "tnum"
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            contentDescription = "$count short videos today"
+        }
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(pad, pad, pad, pad)
+            addView(
+                textView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        applyReelCounterStyle(container, textView, cfg)
+        return container to textView
+    }
+
+    private fun applyReelCounterStyle(
+        container: LinearLayout,
+        textView: TextView,
+        cfg: ReelBlockerConfig,
+    ) {
+        val bgBase = runCatching { Color.parseColor(cfg.counterBgColor) }.getOrDefault(Color.BLACK)
+        val bgAlpha = (cfg.counterBgOpacity.coerceIn(0, 100) * 255) / 100
+        container.setBackgroundColor(
+            Color.argb(bgAlpha, Color.red(bgBase), Color.green(bgBase), Color.blue(bgBase))
+        )
+        val txtBase = runCatching { Color.parseColor(cfg.counterTextColor) }.getOrDefault(Color.WHITE)
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.counterTextSizeSp.coerceIn(24, 120).toFloat())
+        textView.setTextColor(Color.rgb(Color.red(txtBase), Color.green(txtBase), Color.blue(txtBase)))
+        textView.alpha = cfg.counterTextOpacity.coerceIn(0, 100) / 100f
+    }
+
+    private fun sameCounterStyle(a: ReelBlockerConfig?, b: ReelBlockerConfig): Boolean =
+        a != null &&
+            a.counterTextSizeSp == b.counterTextSizeSp &&
+            a.counterTextOpacity == b.counterTextOpacity &&
+            a.counterTextColor == b.counterTextColor &&
+            a.counterBgColor == b.counterBgColor &&
+            a.counterBgOpacity == b.counterBgOpacity &&
+            a.counterPositionX == b.counterPositionX &&
+            a.counterPositionY == b.counterPositionY
 
     private fun showReelCounter(service: AccessibilityService, count: Int) {
-        val cfg = ReducerStore.get(service).reelBlocker
-        if (cfg.checkpointsOnly && (count <= 0 || count % cfg.checkpointInterval.coerceAtLeast(1) != 0)) {
-            hideReelCounter(service)
-            return
-        }
-        val label = if (cfg.counterTextSizeSp >= 48) "$count" else "$count reels"
-        val styleKey = "$label|${cfg.counterTextSizeSp}|${cfg.counterTextOpacity}|${cfg.counterTextColor}|${cfg.counterBgColor}|${cfg.counterBgOpacity}|${cfg.counterPosition}"
-        if (styleKey == lastCounterKey && reelCounterOverlay != null) return
-        val d = service.resources.displayMetrics.density
-        val textColorBase = runCatching { Color.parseColor(cfg.counterTextColor) }.getOrDefault(Color.WHITE)
-        val bgColorBase = runCatching { Color.parseColor(cfg.counterBgColor) }.getOrDefault(Color.BLACK)
-        val textAlpha = (cfg.counterTextOpacity.coerceIn(10, 100) * 255) / 100
-        val bgAlpha = (cfg.counterBgOpacity.coerceIn(0, 100) * 255) / 100
-        val textColor = (textColorBase and 0x00FFFFFF) or (textAlpha shl 24)
-        val bgColor = (bgColorBase and 0x00FFFFFF) or (bgAlpha shl 24)
-        val grav = when (cfg.counterPosition) {
-            "top_left" -> Gravity.TOP or Gravity.START
-            "top_center" -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            "center" -> Gravity.CENTER
-            "bottom_center" -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            else -> Gravity.TOP or Gravity.END
-        }
-        val yOff = if (cfg.counterPosition == "center") 0 else (88 * d).toInt()
-        val xOff = if (cfg.counterPosition == "top_left" || cfg.counterPosition == "top_right") (16 * d).toInt() else 0
-
-        val prevKey = lastCounterKey
-        lastCounterKey = styleKey
+        handler.removeCallbacks(reelHideDebounceRunnable)
+        val cfg = state.reelBlocker
+        val shouldShow = cfg.shouldShowCounterAt(count)
+        val animate = !service.isEinkDisplay() && !service.isSystemAnimationsDisabled()
         val existing = reelCounterOverlay
-        if (existing != null && prevKey.substringAfter('|') == styleKey.substringAfter('|')) {
-            existing.text = label
+        val existingText = reelCounterText
+
+        if (existing != null && existingText != null) {
+            if (reelCounterRemoving) {
+                reelCounterRemoving = false
+                existing.animate().cancel()
+                if (!shouldShow) existing.alpha = 0f
+            }
+            if (!sameCounterStyle(lastCounterCfg, cfg)) {
+                lastCounterCfg = cfg
+                overlayScreenSize(service).let { cachedScreenW = it.first; cachedScreenH = it.second }
+                applyReelCounterStyle(existing, existingText, cfg)
+                recenterReelCounter(service, existing, cfg)
+            }
+            val incremented = count > lastCounterCount && lastCounterCount >= 0
+            if (count != lastCounterCount) {
+                lastCounterCount = count
+                existingText.text = count.toString()
+                existingText.contentDescription = "$count short videos today"
+                if (animate && incremented && shouldShow && reelCounterVisible) {
+                    // Pure alpha pulse never clips beyond the WRAP_CONTENT WindowManager surface.
+                    existingText.animate().cancel()
+                    val baseAlpha = cfg.counterTextOpacity.coerceIn(0, 100) / 100f
+                    existingText.animate()
+                        .alpha((baseAlpha * 0.62f).coerceAtLeast(0.15f))
+                        .setDuration(60L)
+                        .setInterpolator(counterTickInterpolator)
+                        .withEndAction {
+                            existingText.animate()
+                                .alpha(baseAlpha)
+                                .setDuration(140L)
+                                .setInterpolator(counterEnterInterpolator)
+                                .start()
+                        }.start()
+                }
+            }
+            animateReelCounterVisibility(existing, shouldShow, animate)
             return
         }
-        if (existing != null) hideReelCounter(service)
-        lastCounterKey = styleKey
 
-        val badge = TextView(service).apply {
-            text = label
-            setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.counterTextSizeSp.toFloat())
-            fontFeatureSettings = "tnum"
-            setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18 * d
-                setColor(bgColor)
-                if (bgAlpha > 0) setStroke((1 * d).toInt(), Color.argb(40, 255, 255, 255))
-            }
+        lastCounterCfg = cfg
+        lastCounterCount = count
+        reelCounterVisible = shouldShow
+        reelCounterRemoving = false
+
+        val (container, textView) = buildReelCounterView(service, cfg, count)
+        container.alpha = if (shouldShow && !animate) 1f else 0f
+
+        val (screenW, screenH) = overlayScreenSize(service).also {
+            cachedScreenW = it.first
+            cachedScreenH = it.second
         }
-        val overlayType = if (Settings.canDrawOverlays(service) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        }
+        // Pre-measure before addView so frame 0 renders centered with zero top-left jump.
+        val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        container.measure(spec, spec)
+        val mw = container.measuredWidth
+        val mh = container.measuredHeight
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = grav
-            x = xOff
-            y = yOff
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenW * cfg.counterPositionX - mw / 2f).toInt().coerceIn(0, (screenW - mw).coerceAtLeast(0))
+            y = (screenH * cfg.counterPositionY - mh / 2f).toInt().coerceIn(0, (screenH - mh).coerceAtLeast(0))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
         }
+
+        // Re-center whenever the numeral width/height changes (9 -> 10, font size change).
+        container.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (v !== reelCounterOverlay) return@addOnLayoutChangeListener
+            val w = right - left
+            val h = bottom - top
+            if (w != oldRight - oldLeft || h != oldBottom - oldTop) {
+                v.post { recenterReelCounter(service, v, state.reelBlocker, w, h) }
+            }
+        }
+
         runCatching {
-            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(badge, params)
-            reelCounterOverlay = badge
+            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(container, params)
+            reelCounterOverlay = container
+            reelCounterText = textView
+            reelCounterParams = params
+            if (shouldShow && animate) {
+                container.animate()
+                    .alpha(1f)
+                    .setDuration(180L)
+                    .setInterpolator(counterEnterInterpolator)
+                    .start()
+            }
         }
     }
 
-    private fun hideReelCounter(service: AccessibilityService) {
-        val v = reelCounterOverlay ?: return
-        reelCounterOverlay = null
-        lastCounterKey = ""
+    private fun animateReelCounterVisibility(view: View, show: Boolean, animate: Boolean) {
+        if (reelCounterVisible == show) return
+        reelCounterVisible = show
+        view.animate().cancel()
+        if (!animate) {
+            view.alpha = if (show) 1f else 0f
+            return
+        }
+        view.animate()
+            .alpha(if (show) 1f else 0f)
+            .setDuration(if (show) 180L else 140L)
+            .setInterpolator(if (show) counterEnterInterpolator else counterExitInterpolator)
+            .start()
+    }
+
+    private fun recenterReelCounter(
+        service: AccessibilityService,
+        view: View,
+        cfg: ReelBlockerConfig,
+        vw: Int = view.width,
+        vh: Int = view.height,
+    ) {
+        val params = reelCounterParams ?: return
+        if (vw <= 0 || vh <= 0 || view !== reelCounterOverlay) return
+        val screenW = if (cachedScreenW > 0) cachedScreenW else overlayScreenSize(service).first.also { cachedScreenW = it }
+        val screenH = if (cachedScreenH > 0) cachedScreenH else overlayScreenSize(service).second.also { cachedScreenH = it }
+        val nx = (screenW * cfg.counterPositionX - vw / 2f)
+            .toInt().coerceIn(0, (screenW - vw).coerceAtLeast(0))
+        val ny = (screenH * cfg.counterPositionY - vh / 2f)
+            .toInt().coerceIn(0, (screenH - vh).coerceAtLeast(0))
+        if (kotlin.math.abs(params.x - nx) < 2 && kotlin.math.abs(params.y - ny) < 2) return
+        params.x = nx
+        params.y = ny
         runCatching {
-            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+            (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(view, params)
+        }
+    }
+
+    private fun hideReelCounter(service: AccessibilityService, immediate: Boolean = false) {
+        handler.removeCallbacks(reelHideDebounceRunnable)
+        val v = reelCounterOverlay ?: return
+        val animate = !immediate && !service.isEinkDisplay() && !service.isSystemAnimationsDisabled()
+        if (!animate || v.alpha < 0.05f) {
+            removeReelCounterNow(service, v)
+            return
+        }
+        if (reelCounterRemoving) return
+        reelCounterRemoving = true
+        reelCounterVisible = false
+        v.animate().cancel()
+        v.animate()
+            .alpha(0f)
+            .setDuration(140L)
+            .setInterpolator(counterExitInterpolator)
+            .withEndAction {
+                if (reelCounterRemoving && reelCounterOverlay === v) {
+                    removeReelCounterNow(service, v)
+                }
+            }.start()
+    }
+
+    private fun removeReelCounterNow(service: AccessibilityService, v: View) {
+        v.animate().cancel()
+        reelCounterText?.animate()?.cancel()
+        reelCounterOverlay = null
+        reelCounterText = null
+        reelCounterParams = null
+        reelCounterVisible = false
+        reelCounterRemoving = false
+        lastCounterCfg = null
+        lastCounterCount = -1
+        lastDispatchedReelActive = false
+        lastDispatchedReelCount = -1
+        cachedScreenW = 0
+        cachedScreenH = 0
+        runCatching {
+            if (v.isAttachedToWindow) {
+                (service.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+            }
         }
     }
 
@@ -1034,16 +1650,28 @@ object ReducerEngine {
                     wrapper.getForegroundStatsByTimestamps(cal.timeInMillis, System.currentTimeMillis())
                 )
                 val next = ConcurrentHashMap<String, Long>()
-                stats.forEach { next[it.applicationId] = it.timeUsed }
+                var total = 0L
+                stats.forEach {
+                    next[it.applicationId] = it.timeUsed
+                    total += it.timeUsed
+                }
                 cachedTodayUsageMs = next
+                cachedTodayTotalMs = total
                 lastUsageRefreshAt = System.currentTimeMillis()
             }
             appUsageRefreshInFlight = false
         }
     }
 
-    private fun currentForegroundPkg(service: AccessibilityService): String? =
-        runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+    private fun currentForegroundPkg(service: AccessibilityService): String? {
+        val root = runCatching { service.rootInActiveWindow }.getOrNull() ?: return null
+        return try {
+            root.packageName?.toString()
+        } finally {
+            @Suppress("DEPRECATION")
+            root.recycle()
+        }
+    }
 
     private fun isKeyguardLocked(context: Context): Boolean =
         (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
@@ -1057,6 +1685,7 @@ object ReducerEngine {
         return true
     }
 
+    @Synchronized
     private fun canTriggerBlock(now: Long): Boolean {
         if (now - lastBlockAt < 1200L) return false
         lastBlockAt = now
